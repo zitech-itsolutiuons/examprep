@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "ExamPrep Offline",
+    "slug": "examprep",
+    "description": "Download ExamPrep questions and resources, then study offline.",
+    "scheme": "examprep-offline",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "platforms": [
+      "android",
+      "web"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "android": {
+      "package": "com.examprep",
+      "adaptiveIcon": {
+        "backgroundColor": "#4A32B7",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": true
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-font",
+      "expo-image-picker"
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "08551e98-c1b5-4584-95e2-4fa795d44710"
+      }
+    },
+    "owner": "zitechs-team"
+  }
+}
