@@ -4,7 +4,7 @@ import { Tags } from "lucide-react";
 import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds } from "@/lib/serialize";
 import { QuestionModel, SubjectModel } from "@/models";
-import { requireAdmin } from "@/lib/rbac";
+import { requireContentAdmin, subjectAdminFilter } from "@/lib/rbac";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,11 +16,11 @@ import { countByParent } from "@/server/services/counts";
 export const metadata = { title: "Topics" };
 
 export default async function AdminTopicsPage() {
-  await requireAdmin();
+  const user = await requireContentAdmin();
 
   await connectToDatabase();
 
-  const raw = await SubjectModel.find()
+  const raw = await SubjectModel.find(subjectAdminFilter(user))
     .sort({ title: 1 })
     .select("title isPublished")
     .populate({ path: "topics", options: { sort: { name: 1 } } })

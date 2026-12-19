@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { connectToDatabase, mongoose } from "@/lib/mongoose";
-import { requireApiAdmin } from "@/lib/rbac";
+import { canManageSubject, requireApiContentAdmin } from "@/lib/rbac";
 import { badRequest, conflict, notFound, readJson, validationError } from "@/lib/api";
 import { QuestionModel, UserAnswerModel } from "@/models";
 import { questionUpdateSchema } from "@/server/validators/question";
@@ -17,8 +17,11 @@ import { writeAudit } from "@/server/services/audit";
 type Params = { params: { id: string } };
 
 export async function GET(_req: Request, { params }: Params) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
+
+  const row = await QuestionModel.findOne({ _id: params.id }).select("subjectId").lean();
+  if (!row || !(await canManageSubject(auth.user, row.subjectId))) return notFound("Question");
 
   const question = await loadAdminQuestion(params.id);
 
@@ -27,7 +30,7 @@ export async function GET(_req: Request, { params }: Params) {
 }
 
 export async function PATCH(req: Request, { params }: Params) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   const parsed = questionUpdateSchema.safeParse(await readJson(req));
@@ -36,7 +39,9 @@ export async function PATCH(req: Request, { params }: Params) {
   await connectToDatabase();
 
   const existing = await QuestionModel.findOne({ _id: params.id }).select("subjectId").lean();
-  if (!existing) return notFound("Question");
+  if (!existing || !(await canManageSubject(auth.user, existing.subjectId))) {
+    return notFound("Question");
+  }
 
   const { topicId, text, type, difficulty, explanation, points, isActive, options } = parsed.data;
 
@@ -95,13 +100,15 @@ export async function PATCH(req: Request, { params }: Params) {
 }
 
 export async function DELETE(_req: Request, { params }: Params) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   await connectToDatabase();
 
   const question = await QuestionModel.findOne({ _id: params.id }).select("subjectId").lean();
-  if (!question) return notFound("Question");
+  if (!question || !(await canManageSubject(auth.user, question.subjectId))) {
+    return notFound("Question");
+  }
 
   const answerCount = await UserAnswerModel.countDocuments({ questionId: params.id });
 

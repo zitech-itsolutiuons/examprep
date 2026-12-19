@@ -2,21 +2,21 @@ import { NextResponse } from "next/server";
 
 import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds, serialize } from "@/lib/serialize";
-import { requireApiAdmin } from "@/lib/rbac";
-import { readJson, validationError } from "@/lib/api";
-import { ExamAttemptModel, QuestionModel, SubjectModel, TopicModel } from "@/models";
+import { requireApiContentAdmin, subjectAdminFilter } from "@/lib/rbac";
+import { badRequest, readJson, validationError } from "@/lib/api";
+import { DepartmentModel, ExamAttemptModel, QuestionModel, SubjectModel, TopicModel } from "@/models";
 import { subjectCreateSchema } from "@/server/validators/subject";
 import { uniqueSubjectSlug } from "@/server/services/subjects";
 import { attachCounts, countByParent } from "@/server/services/counts";
 import { writeAudit } from "@/server/services/audit";
 
 export async function GET() {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   await connectToDatabase();
 
-  const raw = await SubjectModel.find()
+  const raw = await SubjectModel.find(subjectAdminFilter(auth.user))
     .sort({ createdAt: -1 })
     .populate({ path: "createdBy", select: "name" })
     .lean();
@@ -38,19 +38,32 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   const parsed = subjectCreateSchema.safeParse(await readJson(req));
   if (!parsed.success) return validationError(parsed.error);
 
-  const { title, description, imageUrl, durationMin, passMark, isActive } = parsed.data;
+  const { title, departmentId, description, imageUrl, durationMin, passMark, isActive } =
+    parsed.data;
 
   await connectToDatabase();
+
+  const department = await DepartmentModel.findOne({ _id: departmentId })
+    .select("_id")
+    .lean();
+  if (!department) return badRequest("Choose an existing department.");
+  if (
+    auth.user.role === "DEPARTMENT_ADMIN" &&
+    departmentId !== auth.user.departmentId
+  ) {
+    return badRequest("You can only create subjects in your assigned department.");
+  }
 
   const created = await SubjectModel.create({
     title,
     slug: await uniqueSubjectSlug(title),
+    departmentId,
     description: description || null,
     imageUrl: imageUrl || null,
     durationMin,
@@ -68,7 +81,7 @@ export async function POST(req: Request) {
     action: "subject.create",
     entity: "Subject",
     entityId: subject.id,
-    metadata: { title: subject.title, slug: subject.slug },
+    metadata: { title: subject.title, slug: subject.slug, departmentId },
   });
 
   return NextResponse.json({ subject }, { status: 201 });

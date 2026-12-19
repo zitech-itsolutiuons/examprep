@@ -1,21 +1,32 @@
 # dependencies
 /node_modules
+/apps/
 
 # next.js
 /.next/
 /out/
+/dist/
+.vercel/
+.turbo/
 
 # production
 /build
+/coverage/
 
 # env
-.env
-.env*.local
+.env*
+!.env.example
 
 # misc
 .DS_Store
+Thumbs.db
 *.pem
-npm-debug.log*
+*.log
+*.pid
+*.pid.lock
+.cache/
+.idea/
+.vscode/
 
 # typescript
 *.tsbuildinfo

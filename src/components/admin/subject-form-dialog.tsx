@@ -19,10 +19,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 export type SubjectFormValues = {
   id?: string;
   title: string;
+  departmentId: string;
   description: string;
   imageUrl: string;
   durationMin: number;
@@ -32,6 +40,7 @@ export type SubjectFormValues = {
 
 const BLANK: SubjectFormValues = {
   title: "",
+  departmentId: "",
   description: "",
   imageUrl: "",
   durationMin: 30,
@@ -44,23 +53,31 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   /** Omit to create; pass a subject to edit it. */
   subject?: SubjectFormValues;
+  departments: Array<{ id: string; name: string; isActive: boolean }>;
 };
 
-export function SubjectFormDialog({ open, onOpenChange, subject }: Props) {
+export function SubjectFormDialog({ open, onOpenChange, subject, departments }: Props) {
   const router = useRouter();
   const editing = !!subject?.id;
+  const blankValues = React.useMemo(
+    () => ({
+      ...BLANK,
+      departmentId: departments.find((department) => department.isActive)?.id ?? "",
+    }),
+    [departments]
+  );
 
-  const [values, setValues] = React.useState<SubjectFormValues>(subject ?? BLANK);
+  const [values, setValues] = React.useState<SubjectFormValues>(subject ?? blankValues);
   const [error, setError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
 
   // Reset the fields each time the dialog is opened for a different subject.
   React.useEffect(() => {
     if (open) {
-      setValues(subject ?? BLANK);
+      setValues(subject ?? blankValues);
       setError(null);
     }
-  }, [open, subject]);
+  }, [open, subject, blankValues]);
 
   function set<K extends keyof SubjectFormValues>(key: K, value: SubjectFormValues[K]) {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -69,6 +86,10 @@ export function SubjectFormDialog({ open, onOpenChange, subject }: Props) {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (!values.departmentId) {
+      setError("Create a department before creating a subject.");
+      return;
+    }
     setSaving(true);
 
     const res = await fetch(
@@ -78,6 +99,7 @@ export function SubjectFormDialog({ open, onOpenChange, subject }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: values.title,
+          departmentId: values.departmentId,
           description: values.description,
           imageUrl: values.imageUrl,
           durationMin: values.durationMin,
@@ -141,6 +163,31 @@ export function SubjectFormDialog({ open, onOpenChange, subject }: Props) {
               value={values.description}
               onChange={(e) => set("description", e.target.value)}
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label>Department</Label>
+            <Select
+              value={values.departmentId}
+              onValueChange={(value) => set("departmentId", value)}
+            >
+              <SelectTrigger aria-label="Department">
+                <SelectValue placeholder="Choose a department" />
+              </SelectTrigger>
+              <SelectContent>
+                {departments.map((department) => (
+                  <SelectItem key={department.id} value={department.id}>
+                    {department.name}
+                    {!department.isActive ? " (inactive)" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {departments.length === 0 && (
+              <p className="text-xs text-destructive">
+                Create a department in Admin → Departments &amp; codes before adding subjects.
+              </p>
+            )}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">

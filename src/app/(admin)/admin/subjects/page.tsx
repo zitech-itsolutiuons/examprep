@@ -1,7 +1,13 @@
 import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds } from "@/lib/serialize";
-import { ExamAttemptModel, QuestionModel, SubjectModel, TopicModel } from "@/models";
-import { requireAdmin } from "@/lib/rbac";
+import {
+  DepartmentModel,
+  ExamAttemptModel,
+  QuestionModel,
+  SubjectModel,
+  TopicModel,
+} from "@/models";
+import { requireContentAdmin, subjectAdminFilter } from "@/lib/rbac";
 import { PageHeader } from "@/components/layout/page-header";
 import { SubjectsManager, type SubjectRow } from "@/components/admin/subjects-manager";
 import { countByParent } from "@/server/services/counts";
@@ -9,16 +15,24 @@ import { countByParent } from "@/server/services/counts";
 export const metadata = { title: "Subjects" };
 
 export default async function AdminSubjectsPage() {
-  await requireAdmin();
+  const user = await requireContentAdmin();
 
   await connectToDatabase();
 
-  const raw = await SubjectModel.find().sort({ createdAt: -1 }).lean();
+  const [raw, departmentsRaw] = await Promise.all([
+    SubjectModel.find(subjectAdminFilter(user)).sort({ createdAt: -1 }).lean(),
+    DepartmentModel.find(
+      user.role === "DEPARTMENT_ADMIN" ? { _id: user.departmentId } : {}
+    )
+      .select("name isActive")
+      .lean(),
+  ]);
 
   const subjects = normalizeIds(raw) as unknown as Array<{
     id: string;
     title: string;
     slug: string;
+    departmentId: string | null;
     description: string | null;
     imageUrl: string | null;
     durationMin: number;
@@ -26,6 +40,12 @@ export default async function AdminSubjectsPage() {
     isPublished: boolean;
     isActive: boolean;
   }>;
+  const departments = normalizeIds(departmentsRaw) as unknown as Array<{
+    id: string;
+    name: string;
+    isActive: boolean;
+  }>;
+  const departmentNames = new Map(departments.map((department) => [department.id, department.name]));
 
   const ids = subjects.map((subject) => subject.id);
 
@@ -41,6 +61,10 @@ export default async function AdminSubjectsPage() {
     id: subject.id,
     title: subject.title,
     slug: subject.slug,
+    departmentId: subject.departmentId,
+    departmentName: subject.departmentId
+      ? departmentNames.get(subject.departmentId) ?? "Unavailable department"
+      : null,
     description: subject.description,
     imageUrl: subject.imageUrl,
     durationMin: subject.durationMin,
@@ -58,7 +82,7 @@ export default async function AdminSubjectsPage() {
         title="Subjects"
         description="Create subjects, add questions, then publish them for students."
       />
-      <SubjectsManager subjects={rows} />
+      <SubjectsManager subjects={rows} departments={departments} />
     </div>
   );
 }

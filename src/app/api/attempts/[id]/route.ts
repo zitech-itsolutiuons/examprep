@@ -15,12 +15,12 @@ export async function GET(_req: Request, { params }: Params) {
   const auth = await requireApiUser();
   if (auth.error) return auth.error;
 
-  const state = await loadExamState(params.id, auth.user.id);
+  const state = await loadExamState(params.id, auth.user.id, auth.user.departmentId);
   if (state) return NextResponse.json({ state });
 
   // Distinguish "already submitted" from "not yours / doesn't exist" — but only for
   // attempts this user owns, so the lookup still can't be used to probe other students'.
-  const attempt = await loadOwnedAttempt(params.id, auth.user.id);
+  const attempt = await loadOwnedAttempt(params.id, auth.user.id, auth.user.departmentId);
   if (!attempt) return notFound("Attempt");
 
   return NextResponse.json(

@@ -5,7 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds } from "@/lib/serialize";
 import { SubjectModel, TopicModel } from "@/models";
-import { requireAdmin } from "@/lib/rbac";
+import { requireContentAdmin, subjectAdminFilter } from "@/lib/rbac";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { QuestionsManager, type QuestionRow } from "@/components/admin/questions-manager";
@@ -15,17 +15,26 @@ import type { Difficulty, QuestionType } from "@/types/models";
 type Params = { params: { id: string } };
 
 export async function generateMetadata({ params }: Params) {
+  const user = await requireContentAdmin();
   await connectToDatabase();
-  const subject = await SubjectModel.findOne({ _id: params.id }).select("title").lean();
+  const subject = await SubjectModel.findOne({
+    _id: params.id,
+    ...subjectAdminFilter(user),
+  })
+    .select("title")
+    .lean();
   return { title: subject ? `${subject.title} questions` : "Questions" };
 }
 
 export default async function AdminSubjectQuestionsPage({ params }: Params) {
-  await requireAdmin();
+  const user = await requireContentAdmin();
 
   await connectToDatabase();
 
-  const subjectRaw = await SubjectModel.findOne({ _id: params.id })
+  const subjectRaw = await SubjectModel.findOne({
+    _id: params.id,
+    ...subjectAdminFilter(user),
+  })
     .select("title isPublished")
     .lean();
 

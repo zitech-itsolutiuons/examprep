@@ -36,7 +36,12 @@ export async function PUT(req: Request, { params }: Params) {
   const parsed = saveAnswerSchema.safeParse(await readJson(req));
   if (!parsed.success) return validationError(parsed.error);
 
-  const result = await saveAnswer(params.id, auth.user.id, parsed.data);
+  const result = await saveAnswer(
+    params.id,
+    auth.user.id,
+    auth.user.departmentId,
+    parsed.data
+  );
   if (!result.ok) return failure(result.reason);
 
   return NextResponse.json({ saved: true });

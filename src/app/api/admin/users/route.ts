@@ -36,7 +36,10 @@ export async function GET(req: Request) {
       : {}),
     // Guest rows are sessions, not accounts — excluded here for the same reason as on the
     // users page. A `role` filter still narrows within the real accounts.
-    role: role === "ADMIN" || role === "STUDENT" ? role : { $ne: "GUEST" },
+    role:
+      role === "ADMIN" || role === "STUDENT" || role === "DEPARTMENT_ADMIN"
+        ? role
+        : { $ne: "GUEST" },
     ...(status === "active" ? { isActive: true } : {}),
     ...(status === "inactive" ? { isActive: false } : {}),
   };

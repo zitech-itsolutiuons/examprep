@@ -15,8 +15,8 @@ src/app/
 │  ├─ register/
 │  ├─ forgot-password/
 │  ├─ reset-password/
-│  └─ access/                    redeem the rotating guest code
-├─ (student)/                   # STUDENT/ADMIN; GUEST reaches subjects/ + results/ only
+│  └─ access/                    redeem a one-time, department-scoped guest code
+├─ (student)/                   # department-scoped STUDENT/DEPARTMENT_ADMIN; guests are limited
 │  ├─ dashboard/                 overview: progress, best/avg score, resume
 │  ├─ subjects/                  browse published+active subjects
 │  ├─ subjects/[slug]/           subject detail -> "Start Exam" / "Retake"
@@ -25,30 +25,31 @@ src/app/
 │  └─ profile/                   edit profile, change password
 ├─ exam/[attemptId]/            # CBT runner — deliberately OUTSIDE (student) so it
 │                               #   renders its own focused chrome with no sidebar
-├─ (admin)/admin/                requires ADMIN session
+├─ (admin)/admin/                ADMIN; department admins enter with scoped content access
 │  ├─ dashboard/                 KPIs: users, attempts, subjects
 │  ├─ subjects/  , /[id]/        CRUD, publish/activate toggle
 │  ├─ subjects/[id]/questions/   question + option CRUD, CSV import
 │  ├─ topics/                    topic/category CRUD
 │  ├─ home/                      landing-page CMS: copy, sections, ordering, SEO
-│  ├─ access/                    guest code: view, reset/revoke, cap, retention
-│  ├─ users/                     user list, role/activation management
+│  ├─ access/                    departments, access codes, department-admin provisioning
+│  ├─ users/                     user list, department, role, and activation management
 │  ├─ attempts/                  browse all attempts
 │  └─ analytics/                 subject stats, score distributions
 └─ api/
    ├─ auth/[...nextauth]         NextAuth credentials provider
-   ├─ auth/register              student self-registration
+   ├─ auth/register              department-scoped student self-registration
    ├─ auth/forgot-password       issues reset token + email
    ├─ auth/reset-password        consumes token, sets new password
-   ├─ subjects, /[slug]          student-facing read endpoints (published+active only)
+   ├─ departments                public list of active departments for registration
+   ├─ subjects, /[slug]          published+active subjects scoped to the signed-in department
    ├─ attempts                   POST: start or resume an attempt
    ├─ attempts/[id]              GET: runner state (no answer key)
    ├─ attempts/[id]/answers      PUT: autosave one question's selection
    ├─ attempts/[id]/flags        PUT: flag / unflag a question
    ├─ attempts/[id]/submit       POST: server-side grading, result frozen
    ├─ user/profile, /progress    profile update, dashboard stats
-   ├─ guest/access               POST: check a code and say why it failed (public)
-   ├─ admin/guest-access         GET summary; POST reset / toggle / cap / purge
+   ├─ guest/access               POST: check a one-time department code (public)
+   ├─ admin/departments          create/list departments; issue/revoke codes; create scoped admins
    ├─ admin/home                 GET/PATCH landing-page settings (partial, strict)
    ├─ admin/home/blocks          POST create, PATCH reorder one section
    ├─ admin/home/blocks/[id]     PATCH / DELETE a single block
@@ -66,7 +67,8 @@ src/server/
 │  ├─ subjects.ts   slug uniqueness, active-question counting
 │  ├─ questions.ts  option reconciliation
 │  ├─ home.ts       landing-page content: defaults, live stat metrics, settings upsert
-│  ├─ guest-access.ts  rotating code: cached reads, lazy roll, redemption, retention
+│  ├─ guest-access.ts  secure code generation and expired-guest retention
+│  ├─ department-access.ts departments, single-use codes, redemption, session checks
 │  ├─ analytics.ts  admin statistics
 │  ├─ cascade.ts    manual delete cascades — MongoDB has no ON DELETE
 │  ├─ counts.ts     related-document counts (replaces Prisma's `_count`)
@@ -135,7 +137,7 @@ src/components/
 │  ├─ home-settings-card.tsx     per-tab settings form: dirty tracking + partial PATCH
 │  ├─ home-block-manager.tsx     one section's rows: add/edit/hide/reorder/delete
 │  ├─ home-block-form-dialog.tsx per-kind block editor with icon picker
-│  ├─ guest-access-manager.tsx   code display, reset/revoke, cap, retention sweep
+│  ├─ department-access-manager.tsx department setup and one-time code management
 │  ├─ questions-manager.tsx      question list, filters, expandable options
 │  ├─ question-form-dialog.tsx   question editor (type-aware option set)
 │  ├─ csv-import-dialog.tsx      CSV upload, template download, row-error report
@@ -218,45 +220,33 @@ Design tokens live in `src/app/globals.css` (HSL CSS variables, light + dark) an
 mapped to Tailwind in `tailwind.config.ts`. Beyond the shadcn defaults the palette adds
 `success` and `warning` roles, used for pass/fail and publish-state signalling.
 
-## How guest access is put together
-Account-free practice runs on a shared code that rotates every 12 hours. Five decisions
-explain the code:
+## How department access works
+Admins create departments, assign subjects and users to them, provision department admins, and
+issue individual single-use guest codes. Registered students choose a department at sign-up;
+department admins are assigned a department by a global admin.
 
-- **A redeemed code mints a real `User` row with `role: GUEST`.** Every service in the exam
-  engine is already keyed on `userId` — attempts, autosave, grading, results, retakes — so a
-  guest works through all of it unchanged. The alternative, threading a "guest or student"
-  union through those signatures, would have touched every query for no benefit. The row
-  carries a synthetic `@guest.invalid` address and the literal `passwordHash`
-  `"!guest-no-login"`, and the password provider refuses `role: GUEST` before it ever
-  compares, so a guest row can never be signed into with a password.
-- **`code`/`expiresAt` and `generation` are separate fields, and that is the whole feature.**
-  Rotating the code stops *new* redemptions; bumping `generation` invalidates *existing*
-  sessions. So the automatic 12-hour roll leaves the generation alone and lets anyone
-  mid-exam finish, while **Reset & revoke** bumps it and signs everyone out at once. One
-  integer does the revocation — no session table, no row deletion.
-- **Validation costs no query.** A guest's token carries its own expiry and the generation it
-  was minted under. The expiry is checked in-process; the generation is compared against a
-  module-level cache of the code row with a 30s TTL. That is one query per 30s per server
-  process no matter how many guests are online — measured at 0 queries across 500
-  validations inside one window. Resetting refreshes the cache in-process immediately, so the
-  TTL only bounds propagation to *other* instances.
-- **Rotation and retention are lazy — there is no scheduler.** `getActiveCode()` notices an
-  elapsed window on its next read and rotates then, claiming the rotation with a guarded
-  `updateMany` so concurrent requests can't each generate a different code. The 30-day
-  retention sweep hangs off that roll: it runs about twice a day, on a request that is
-  already writing, and never on the hot path. An idle deployment does no work at all.
-- **Guest activity never counts toward reported figures.** Both `analytics.ts` and the public
-  stats band in `home.ts` filter on `user: { role: { not: "GUEST" } }`, so a demo code handed
-  to a class cannot move platform averages or pass rates. `/admin/attempts` is the one screen
-  that shows guests by default — it is a record of what happened, not a statistic — with a
-  filter to separate them, and `/admin/users` excludes them entirely since none of the
-  role/activation actions there apply.
-
-Two behaviours worth knowing: disabling guest access **suspends** live sessions rather than
-killing them (re-enabling restores any whose 12 hours have not run out), whereas a reset is
-permanent. And a redemption cap (`maxRedemptions`, default 500 per code) is what stops a
-leaked code minting unbounded guest rows; the slot is claimed with a guarded `updateMany`, so
-the cap holds under concurrent redemptions.
+- **A redeemed code mints a real `User` row with `role: GUEST` and a department id.** Every
+  service in the exam engine is already keyed on `userId` — attempts, autosave, grading,
+  results, and retakes — so guests use the same flow as students. The guest row carries a
+  synthetic `@guest.invalid` address and an unusable password.
+- **Codes are stored as hashes and redeemed atomically.** The plaintext is shown only once
+  when the admin issues it. A transaction claims the code and creates the guest together, so
+  concurrent attempts to redeem the same code cannot create multiple sessions.
+- **Department access is enforced at each resource boundary.** Student subject lists, history,
+  and progress filter by the assigned department; starting an exam and loading, saving,
+  submitting, or reviewing an attempt also checks it. Admin content pages and APIs independently
+  scope subject, topic, and question operations to a department admin's assignment. Changing an
+  id or payload is not sufficient to access another department.
+- **Department admins have no global admin permissions.** They can manage subjects, topics, and
+  questions only in their assigned department. User management, department setup, guest codes,
+  analytics, and landing-page settings remain restricted to global admins.
+- **Sessions expire after 12 hours; codes remain valid until used or revoked.** Admins may
+  revoke an unused code, revoke a redeemed code to end its guest session, or disable a
+  department to block its sessions and prevent new codes.
+- **Expired guests are retained for 30 days.** A retention sweep runs when an admin issues a
+  code; there is no scheduler.
+- **Guest activity never counts toward reported figures.** `/admin/attempts` can display guest
+  attempts with a filter, while `/admin/users` excludes guest sessions.
 
 ## Three framework constraints this app is built around
 All were found by running the app; none show up in `tsc`, `next lint`, or `next build`.
@@ -331,10 +321,9 @@ server for a `Compiling /src/middleware` line. An empty manifest means it is not
     `/admin/home`, plus per-page SEO title/description and a `/?preview` bypass so an admin
     can see the page they are editing
 
-12. ✅ Account-free access — a shared code that rotates every 12 hours, redeemable for a
-    `role: GUEST` session that can browse subjects, sit timed exams, and read its own result
-    review; validated with no per-request database read, revocable in one action, capped
-    against leaks, excluded from every reported statistic, and swept after 30 days without a
-    scheduled job
+12. ✅ Department-scoped account-free access — admins group subjects by department and issue
+    hashed, single-use codes; each guest can see only that department's subjects, exams, and
+    results. Codes can be revoked, sessions expire after 12 hours, and guest data is swept
+    after 30 days.
 
 Each step will be delivered as working code on top of this structure.

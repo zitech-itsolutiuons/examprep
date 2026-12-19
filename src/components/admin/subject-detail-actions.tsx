@@ -7,14 +7,16 @@ import { Eye, EyeOff, Pencil, Power } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { SubjectFormDialog, type SubjectFormValues } from "@/components/admin/subject-form-dialog";
+import type { DepartmentOption } from "@/components/admin/subjects-manager";
 
 type Props = {
   subject: SubjectFormValues & { id: string };
   isPublished: boolean;
+  departments: DepartmentOption[];
 };
 
 /** Publish / activate toggles and the edit dialog for a single subject. */
-export function SubjectDetailActions({ subject, isPublished }: Props) {
+export function SubjectDetailActions({ subject, isPublished, departments }: Props) {
   const router = useRouter();
   const [formOpen, setFormOpen] = React.useState(false);
   const [busy, setBusy] = React.useState<"publish" | "active" | null>(null);
@@ -75,7 +77,12 @@ export function SubjectDetailActions({ subject, isPublished }: Props) {
         {isPublished ? "Unpublish" : "Publish"}
       </Button>
 
-      <SubjectFormDialog open={formOpen} onOpenChange={setFormOpen} subject={subject} />
+      <SubjectFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        subject={subject}
+        departments={departments}
+      />
     </>
   );
 }

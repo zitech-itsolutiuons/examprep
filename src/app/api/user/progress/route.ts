@@ -17,8 +17,10 @@ export async function GET(req: Request) {
   const wantsHistory = new URL(req.url).searchParams.get("include") === "history";
 
   const [overview, history] = await Promise.all([
-    getStudentOverview(auth.user.id),
-    wantsHistory ? getAttemptHistory(auth.user.id) : Promise.resolve(null),
+    getStudentOverview(auth.user.id, auth.user.departmentId),
+    wantsHistory
+      ? getAttemptHistory(auth.user.id, auth.user.departmentId)
+      : Promise.resolve(null),
   ]);
 
   return NextResponse.json(history ? { overview, history } : { overview });

@@ -27,11 +27,11 @@ export type HomeSettings = Omit<HomePage, "id" | "updatedById" | "createdAt" | "
 export const HOME_DEFAULTS: HomeSettings = {
   brandLabel: "ExamPrep",
 
-  heroBadge: "Computer-based test practice",
-  heroTitle: "Practise like the exam, learn from every mistake.",
+  heroBadge: "FUTO CBT practice",
+  heroTitle: "Prepare for your FUTO exams with timed practice.",
   heroSubtitle:
-    "ExamPrep runs timed, exam-style question sets, grades them on the server, and shows you exactly what went wrong — then lets you retake without losing your history.",
-  heroPrimaryLabel: "Create free account",
+    "Practise published subjects in timed exam conditions, then get server-graded results, review explanations, and track your progress over time.",
+  heroPrimaryLabel: "Start practising",
   heroPrimaryHref: "/register",
   heroSecondaryLabel: "I already have an account",
   heroSecondaryHref: "/login",
@@ -39,12 +39,12 @@ export const HOME_DEFAULTS: HomeSettings = {
   statsEnabled: true,
 
   featuresEnabled: true,
-  featuresTitle: "Everything a serious practice session needs",
-  featuresSubtitle: "Built as a full exam engine — not a quiz widget.",
+  featuresTitle: "Practice built around the CBT experience",
+  featuresSubtitle: "Sit an exam, understand your result, and know what to practise next.",
 
   stepsEnabled: true,
-  stepsTitle: "How it works",
-  stepsSubtitle: "Three steps from signing up to knowing exactly what to revise.",
+  stepsTitle: "From subject to review",
+  stepsSubtitle: "Choose a published subject, sit a timed CBT, then review your result and explanations.",
 
   faqEnabled: true,
   faqTitle: "Questions, answered",
@@ -61,6 +61,57 @@ export const HOME_DEFAULTS: HomeSettings = {
   metaTitle: null,
   metaDescription: null,
 };
+
+const LEGACY_HOME_COPY = {
+  heroBadge: new Set(["Computer-based test practice"]),
+  heroTitle: new Set([
+    "Pratice ike the exam, learn from every mistake.",
+    "Practise like the exam, learn from every mistake.",
+  ]),
+  heroSubtitle: new Set([
+    "ExamPrep runs timed, exam-style question sets, grades them on the server, and shows you exactly what went wrong then lets you retake without losing your history.",
+    "ExamPrep runs timed, exam-style question sets, grades them on the server, and shows you exactly what went wrong — then lets you retake without losing your history.",
+  ]),
+  heroPrimaryLabel: new Set(["Create free account"]),
+  featuresTitle: new Set(["Everything a serious practice session needs"]),
+  featuresSubtitle: new Set(["Built as a full exam engine — not a quiz widget."]),
+  stepsTitle: new Set(["How it works"]),
+  stepsSubtitle: new Set(["Three steps from signing up to knowing exactly what to revise."]),
+} as const;
+
+/** Replaces only shipped legacy defaults; any copy customized by an admin remains untouched. */
+function resolveHomeSettings(settings: HomeSettings): HomeSettings {
+  return {
+    ...settings,
+    heroBadge: LEGACY_HOME_COPY.heroBadge.has(settings.heroBadge ?? "")
+      ? HOME_DEFAULTS.heroBadge
+      : settings.heroBadge,
+    heroTitle: LEGACY_HOME_COPY.heroTitle.has(settings.heroTitle)
+      ? HOME_DEFAULTS.heroTitle
+      : settings.heroTitle,
+    heroSubtitle:
+      settings.heroSubtitle && LEGACY_HOME_COPY.heroSubtitle.has(settings.heroSubtitle)
+        ? HOME_DEFAULTS.heroSubtitle
+        : settings.heroSubtitle,
+    heroPrimaryLabel: LEGACY_HOME_COPY.heroPrimaryLabel.has(settings.heroPrimaryLabel)
+      ? HOME_DEFAULTS.heroPrimaryLabel
+      : settings.heroPrimaryLabel,
+    featuresTitle: LEGACY_HOME_COPY.featuresTitle.has(settings.featuresTitle)
+      ? HOME_DEFAULTS.featuresTitle
+      : settings.featuresTitle,
+    featuresSubtitle:
+      settings.featuresSubtitle && LEGACY_HOME_COPY.featuresSubtitle.has(settings.featuresSubtitle)
+        ? HOME_DEFAULTS.featuresSubtitle
+        : settings.featuresSubtitle,
+    stepsTitle: LEGACY_HOME_COPY.stepsTitle.has(settings.stepsTitle)
+      ? HOME_DEFAULTS.stepsTitle
+      : settings.stepsTitle,
+    stepsSubtitle:
+      settings.stepsSubtitle && LEGACY_HOME_COPY.stepsSubtitle.has(settings.stepsSubtitle)
+        ? HOME_DEFAULTS.stepsSubtitle
+        : settings.stepsSubtitle,
+  };
+}
 
 /** Seed content for the repeated sections, used by `scripts/seed.ts`. */
 export const HOME_DEFAULT_BLOCKS: Record<
@@ -351,7 +402,7 @@ export async function loadHomeContent(): Promise<HomeContent> {
   const metrics = needed.size > 0 ? await computeMetrics(needed) : {};
 
   return {
-    settings: row ? toSettings(row) : HOME_DEFAULTS,
+    settings: resolveHomeSettings(row ? toSettings(row) : HOME_DEFAULTS),
     blocks: grouped,
     stats: resolveStats(grouped.STAT, metrics),
   };
@@ -370,7 +421,7 @@ export async function loadHomeAdmin(): Promise<HomeAdminContent> {
   ]);
 
   return {
-    settings: row ? toSettings(row) : HOME_DEFAULTS,
+    settings: resolveHomeSettings(row ? toSettings(row) : HOME_DEFAULTS),
     blocks: groupByKind(normalizeIds(blocksRaw) as unknown as HomeBlock[]),
     updatedAt: row?.updatedAt ?? null,
     updatedByName:

@@ -18,7 +18,7 @@
 // arrays exist because Mongoose needs the list at runtime for its enum validator, and
 // deriving the union from the array keeps one source of truth.
 
-export const ROLE_VALUES = ["STUDENT", "ADMIN", "GUEST"] as const;
+export const ROLE_VALUES = ["STUDENT", "ADMIN", "DEPARTMENT_ADMIN", "GUEST"] as const;
 export type Role = (typeof ROLE_VALUES)[number];
 
 export const ATTEMPT_STATUS_VALUES = ["IN_PROGRESS", "SUBMITTED", "ABANDONED"] as const;
@@ -59,6 +59,9 @@ export interface User {
   email: string;
   passwordHash: string;
   role: Role;
+  departmentId?: string | null;
+  downloadTokenLimit?: number;
+  guestAccessCodeId?: string | null;
   avatarUrl: string | null;
   isActive: boolean;
   emailVerified: Date | null;
@@ -92,6 +95,7 @@ export interface Subject {
   id: string;
   title: string;
   slug: string;
+  departmentId?: string | null;
   description: string | null;
   imageUrl: string | null;
   /** Exam time limit in minutes. */
@@ -299,48 +303,41 @@ export interface HomeBlock {
   updatedAt: Date;
 }
 
-// ---------------------------------------------------------------------------
-// GUEST ACCESS (account-free practice)
-// ---------------------------------------------------------------------------
-
-/**
- * The rotating code that lets someone practise without registering. One document, id = "current".
- *
- * Two fields carry the access rules, and keeping them separate is what makes the two admin
- * actions mean different things:
- *
- *   `code` / `expiresAt` gate who can COME IN. The 12-hour roll replaces the code and pushes
- *   `expiresAt` forward, which stops new redemptions of the old code but leaves everyone
- *   already inside alone — their session runs out on its own clock.
- *
- *   `generation` is the revocation counter, bumped ONLY by an explicit admin reset. Every
- *   guest session records the generation it was minted under, so incrementing it invalidates
- *   all of them at once.
- *
- * Rolling is lazy: there is no scheduler. `getActiveCode()` notices an elapsed `expiresAt` on
- * its next read and rotates then, so an idle deployment costs nothing.
- */
-export interface GuestAccessCode {
+export interface Department {
   id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  isActive: boolean;
+  createdById: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
-  /** Whether account-free access is offered at all. */
-  isEnabled: boolean;
+/** A one-time code that grants a guest access to exactly one department. */
+export interface DepartmentAccessCode {
+  id: string;
+  departmentId: string;
+  codeHash: string;
+  codeSuffix: string;
+  redeemedAt: Date | null;
+  redeemedById: string | null;
+  revokedAt: Date | null;
+  issuedById: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
-  code: string;
-  /** Bumped only by an admin reset — see the note above. */
-  generation: number;
-  issuedAt: Date;
+/** A reusable bearer token scoped to offline downloads for one department. */
+export interface OfflineDownloadToken {
+  id: string;
+  departmentId: string;
+  tokenHash: string;
+  tokenSuffix: string;
   expiresAt: Date;
-
-  /** Redemptions of the CURRENT code; reset to 0 whenever the code changes. */
-  redemptions: number;
-  /** Cap per code, so a leaked code can't mint unbounded guest documents. Null = no cap. */
-  maxRedemptions: number | null;
-
-  /** When the retention sweep last ran; it piggybacks on the roll. */
-  lastPurgeAt: Date | null;
-
-  updatedById: string | null;
+  lastUsedAt: Date | null;
+  revokedAt: Date | null;
+  issuedById: string;
   createdAt: Date;
   updatedAt: Date;
 }

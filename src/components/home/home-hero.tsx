@@ -28,40 +28,34 @@ export function HomeHero({
   const showSecondary = !!secondaryLabel && !!secondaryHref;
 
   return (
-    <section className="relative isolate overflow-hidden border-b border-border">
-      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_55%_at_50%_0%,hsl(var(--primary)/0.15),transparent_70%)]" />
-        {/* Faint grid, faded out towards the edges so it never competes with the copy. */}
-        <div
-          className="absolute inset-0 opacity-60 [background-image:linear-gradient(to_right,hsl(var(--border))_1px,transparent_1px),linear-gradient(to_bottom,hsl(var(--border))_1px,transparent_1px)] [background-size:56px_56px] [mask-image:radial-gradient(ellipse_65%_55%_at_50%_0%,black,transparent)]"
-        />
-      </div>
+    <section className="border-b border-border">
+      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 sm:py-20 lg:py-24">
+        <div className="max-w-4xl">
+          {badge && <Badge className="mb-5">{badge}</Badge>}
 
-      <div className="mx-auto w-full max-w-6xl px-4 py-20 text-center sm:px-6 sm:py-28">
-        {badge && <Badge className="mb-6">{badge}</Badge>}
+          <h1 className="max-w-3xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">
+            {title}
+          </h1>
 
-        <h1 className="mx-auto max-w-3xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl">
-          {title}
-        </h1>
-
-        {subtitle && (
-          <p className="mx-auto mt-5 max-w-xl text-pretty text-base text-muted-foreground sm:text-lg">
-            {subtitle}
-          </p>
-        )}
-
-        <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
-          <Button size="lg" asChild>
-            <Link href={primaryHref}>
-              {primaryLabel}
-              <ArrowRight />
-            </Link>
-          </Button>
-          {showSecondary && (
-            <Button size="lg" variant="outline" asChild>
-              <Link href={secondaryHref}>{secondaryLabel}</Link>
-            </Button>
+          {subtitle && (
+            <p className="mt-5 max-w-2xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
+              {subtitle}
+            </p>
           )}
+
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button size="lg" asChild>
+              <Link href={primaryHref}>
+                {primaryLabel}
+                <ArrowRight />
+              </Link>
+            </Button>
+            {showSecondary && (
+              <Button size="lg" variant="outline" asChild>
+                <Link href={secondaryHref}>{secondaryLabel}</Link>
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     </section>

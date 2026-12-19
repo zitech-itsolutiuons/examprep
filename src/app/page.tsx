@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { getCurrentUser } from "@/lib/rbac";
 import { loadHomeContent } from "@/server/services/home";
-import { getActiveCode } from "@/server/services/guest-access";
+import { hasActiveDepartments } from "@/server/services/department-access";
 import { HomeHeader } from "@/components/home/home-header";
 import { HomeHero } from "@/components/home/home-hero";
 import { HomeStats } from "@/components/home/home-stats";
@@ -58,18 +58,23 @@ export default async function HomePage({
   const previewing = user?.role === "ADMIN" && searchParams.preview !== undefined;
 
   if (user && !previewing) {
-    redirect(user.role === "ADMIN" ? "/admin/dashboard" : "/dashboard");
+    redirect(
+      user.role === "ADMIN"
+        ? "/admin/dashboard"
+        : user.role === "DEPARTMENT_ADMIN"
+          ? "/admin/subjects"
+          : "/dashboard"
+    );
   }
 
-  const [{ settings, blocks, stats }, accessCode] = await Promise.all([
+  const [{ settings, blocks, stats }, guestAccessEnabled] = await Promise.all([
     loadHomeContent(),
-    // Only `isEnabled` is read here — the code itself is never sent to an anonymous visitor.
-    getActiveCode(),
+    hasActiveDepartments(),
   ]);
 
   return (
     <div className="flex min-h-screen flex-col">
-      <HomeHeader brandLabel={settings.brandLabel} guestAccessEnabled={accessCode.isEnabled} />
+      <HomeHeader brandLabel={settings.brandLabel} guestAccessEnabled={guestAccessEnabled} />
 
       <main className="flex-1">
         <HomeHero
@@ -82,7 +87,7 @@ export default async function HomePage({
           secondaryHref={settings.heroSecondaryHref}
         />
 
-        {accessCode.isEnabled && <HomeGuestBanner />}
+        {guestAccessEnabled && <HomeGuestBanner />}
 
         {settings.statsEnabled && <HomeStats stats={stats} />}
 

@@ -3,7 +3,7 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import { connectToDatabase } from "@/lib/mongoose";
 import { UserModel } from "@/models";
 import { verifyPassword } from "@/lib/password";
-import { redeemCode } from "@/server/services/guest-access";
+import { redeemDepartmentCode } from "@/server/services/department-access";
 
 export const authOptions: NextAuthOptions = {
   session: {
@@ -43,13 +43,14 @@ export const authOptions: NextAuthOptions = {
           name: user.name,
           email: user.email,
           role: user.role,
+          departmentId: user.departmentId ?? undefined,
           image: user.avatarUrl ?? undefined,
         };
       },
     }),
 
     /**
-     * Account-free access: a shared rotating code instead of an email and password.
+     * Account-free access: a one-time code grants access to one department.
      *
      * Modelled as a second credentials provider so a redeemed code produces an ordinary JWT
      * session. Everything downstream — middleware, the RBAC guards, the exam engine — then
@@ -66,7 +67,7 @@ export const authOptions: NextAuthOptions = {
       async authorize(credentials) {
         if (!credentials?.code) return null;
 
-        const outcome = await redeemCode(credentials.code, credentials.name ?? "");
+        const outcome = await redeemDepartmentCode(credentials.code, credentials.name ?? "");
         // Returning null collapses every failure into one "invalid" message at the form.
         // The reason is reported by /api/guest/access instead, which the form calls first.
         if (!outcome.ok) return null;
@@ -77,8 +78,9 @@ export const authOptions: NextAuthOptions = {
           // Never surfaced to the user; the guest row's address is synthetic.
           email: "",
           role: "GUEST" as const,
+          departmentId: outcome.departmentId,
+          guestAccessCodeId: outcome.accessCodeId,
           guestExpiresAt: outcome.expiresAt.getTime(),
-          guestGeneration: outcome.generation,
         };
       },
     }),
@@ -88,13 +90,22 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         token.id = user.id;
         token.role = (user as { role: typeof token.role }).role;
+        token.departmentId = undefined;
+        token.guestAccessCodeId = undefined;
+        token.guestExpiresAt = undefined;
 
-        // Carried in the token so validating a guest request needs no user-row read: the
-        // expiry is self-contained, and the generation only has to be compared against a
-        // process-cached integer.
-        const guest = user as { guestExpiresAt?: number; guestGeneration?: number };
+        // The signed token carries the scope and access-code identity used by the shared
+        // guest-session validator.
+        const guest = user as {
+          departmentId?: string;
+          guestAccessCodeId?: string;
+          guestExpiresAt?: number;
+        };
+        if (guest.departmentId !== undefined) token.departmentId = guest.departmentId;
+        if (guest.guestAccessCodeId !== undefined) {
+          token.guestAccessCodeId = guest.guestAccessCodeId;
+        }
         if (guest.guestExpiresAt !== undefined) token.guestExpiresAt = guest.guestExpiresAt;
-        if (guest.guestGeneration !== undefined) token.guestGeneration = guest.guestGeneration;
       }
       return token;
     },
@@ -102,8 +113,9 @@ export const authOptions: NextAuthOptions = {
       if (session.user) {
         session.user.id = token.id;
         session.user.role = token.role;
+        session.user.departmentId = token.departmentId;
+        session.user.guestAccessCodeId = token.guestAccessCodeId;
         session.user.guestExpiresAt = token.guestExpiresAt;
-        session.user.guestGeneration = token.guestGeneration;
       }
       return session;
     },

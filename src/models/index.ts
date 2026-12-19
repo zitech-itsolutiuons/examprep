@@ -10,11 +10,13 @@ import {
   QUESTION_TYPE_VALUES,
   ROLE_VALUES,
   type AuditLog,
+  type Department,
+  type DepartmentAccessCode,
   type ExamAttempt,
   type FlaggedQuestion,
-  type GuestAccessCode,
   type HomeBlock,
   type HomePage,
+  type OfflineDownloadToken,
   type PasswordResetToken,
   type Question,
   type QuestionOption,
@@ -125,6 +127,9 @@ const userSchema = makeSchema<User>(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     passwordHash: { type: String, required: true },
     role: { type: String, enum: ROLE_VALUES, default: "STUDENT" },
+    departmentId: { type: String, default: null, index: true },
+    downloadTokenLimit: { type: Number, default: 5, min: 0 },
+    guestAccessCodeId: { type: String, default: null },
     avatarUrl: { type: String, default: null },
     isActive: { type: Boolean, default: true },
     emailVerified: { type: Date, default: null },
@@ -177,6 +182,7 @@ const subjectSchema = makeSchema<Subject>(
   {
     title: { type: String, required: true },
     slug: { type: String, required: true, unique: true },
+    departmentId: { type: String, default: null, index: true },
     description: { type: String, default: null },
     imageUrl: { type: String, default: null },
     durationMin: { type: Number, default: 30 },
@@ -190,6 +196,7 @@ const subjectSchema = makeSchema<Subject>(
 
 subjectSchema.index({ isPublished: 1, isActive: 1 });
 
+belongsTo(subjectSchema, "department", "Department", "departmentId");
 belongsTo(subjectSchema, "createdBy", "User", "createdById");
 hasMany(subjectSchema, "topics", "Topic", "subjectId");
 hasMany(subjectSchema, "questions", "Question", "subjectId");
@@ -404,26 +411,41 @@ homeBlockSchema.index({ kind: 1, order: 1 });
 // GUEST ACCESS (account-free practice)
 // ---------------------------------------------------------------------------
 
-const guestAccessCodeSchema = makeSchema<GuestAccessCode>(
+const departmentSchema = makeSchema<Department>(
   {
-    // Always the single document "current".
-    _id: { type: String, default: "current" },
-
-    isEnabled: { type: Boolean, default: true },
-
-    code: { type: String, required: true },
-    generation: { type: Number, default: 1 },
-    issuedAt: { type: Date, default: () => new Date() },
-    expiresAt: { type: Date, required: true },
-
-    redemptions: { type: Number, default: 0 },
-    maxRedemptions: { type: Number, default: 500 },
-
-    lastPurgeAt: { type: Date, default: null },
-
-    updatedById: { type: String, default: null },
+    name: { type: String, required: true, trim: true },
+    slug: { type: String, required: true, unique: true },
+    description: { type: String, default: null },
+    isActive: { type: Boolean, default: true },
+    createdById: { type: String, required: true, index: true },
   },
-  { collection: "guest_access_code" }
+  { collection: "departments" }
+);
+
+const departmentAccessCodeSchema = makeSchema<DepartmentAccessCode>(
+  {
+    departmentId: { type: String, required: true, index: true },
+    codeHash: { type: String, required: true, unique: true },
+    codeSuffix: { type: String, required: true },
+    redeemedAt: { type: Date, default: null },
+    redeemedById: { type: String, default: null, index: true },
+    revokedAt: { type: Date, default: null },
+    issuedById: { type: String, required: true },
+  },
+  { collection: "department_access_codes" }
+);
+
+const offlineDownloadTokenSchema = makeSchema<OfflineDownloadToken>(
+  {
+    departmentId: { type: String, required: true, index: true },
+    tokenHash: { type: String, required: true, unique: true },
+    tokenSuffix: { type: String, required: true },
+    expiresAt: { type: Date, required: true, index: true },
+    lastUsedAt: { type: Date, default: null },
+    revokedAt: { type: Date, default: null },
+    issuedById: { type: String, required: true },
+  },
+  { collection: "offline_download_tokens" }
 );
 
 // ---------------------------------------------------------------------------
@@ -476,8 +498,13 @@ export const FlaggedQuestionModel = register<FlaggedQuestion>(
 export const UserProgressModel = register<UserProgress>("UserProgress", userProgressSchema);
 export const HomePageModel = register<HomePage>("HomePage", homePageSchema);
 export const HomeBlockModel = register<HomeBlock>("HomeBlock", homeBlockSchema);
-export const GuestAccessCodeModel = register<GuestAccessCode>(
-  "GuestAccessCode",
-  guestAccessCodeSchema
+export const DepartmentModel = register<Department>("Department", departmentSchema);
+export const DepartmentAccessCodeModel = register<DepartmentAccessCode>(
+  "DepartmentAccessCode",
+  departmentAccessCodeSchema
+);
+export const OfflineDownloadTokenModel = register<OfflineDownloadToken>(
+  "OfflineDownloadToken",
+  offlineDownloadTokenSchema
 );
 export const AuditLogModel = register<AuditLog>("AuditLog", auditLogSchema);

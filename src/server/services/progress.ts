@@ -120,10 +120,19 @@ type HistoryRow = {
 };
 
 /** Every attempt this student has ever made, newest first. */
-export async function getAttemptHistory(userId: string): Promise<AttemptHistoryRow[]> {
+export async function getAttemptHistory(
+  userId: string,
+  departmentId?: string
+): Promise<AttemptHistoryRow[]> {
   await connectToDatabase();
 
-  const raw = await ExamAttemptModel.find({ userId })
+  const departmentSubjects = departmentId
+    ? await SubjectModel.distinct("_id", { departmentId })
+    : [];
+  const raw = await ExamAttemptModel.find({
+    userId,
+    subjectId: { $in: departmentSubjects },
+  })
     .sort({ startedAt: -1 })
     .populate({ path: "subject", select: "title slug passMark" })
     .lean();
@@ -189,31 +198,41 @@ type InProgressRow = {
  * collected first and used as an `$in`. `distinct` returns unique values, so the list
  * stays one entry per subject however large the question bank grows.
  */
-async function countAvailableSubjects(): Promise<number> {
+async function countAvailableSubjects(departmentId?: string): Promise<number> {
+  if (!departmentId) return 0;
   const subjectIdsWithQuestions = await QuestionModel.distinct("subjectId", { isActive: true });
 
   return SubjectModel.countDocuments({
     ...STUDENT_SUBJECT_FILTER,
+    departmentId,
     _id: { $in: subjectIdsWithQuestions },
   });
 }
 
 /** Dashboard payload: headline stats, resumable attempts, trend, and per-subject rows. */
-export async function getStudentOverview(userId: string): Promise<StudentOverview> {
+export async function getStudentOverview(
+  userId: string,
+  departmentId?: string
+): Promise<StudentOverview> {
   await connectToDatabase();
 
+  const departmentSubjects = departmentId
+    ? await SubjectModel.distinct("_id", { departmentId })
+    : [];
+  const scopedAttempts = { userId, subjectId: { $in: departmentSubjects } };
+
   const [submittedRaw, inProgressRaw, subjectsAvailable] = await Promise.all([
-    ExamAttemptModel.find({ userId, status: "SUBMITTED" })
+    ExamAttemptModel.find({ ...scopedAttempts, status: "SUBMITTED" })
       .sort({ submittedAt: 1 })
       .populate({ path: "subject", select: "title slug passMark isPublished isActive" })
       .lean(),
-    ExamAttemptModel.find({ userId, status: "IN_PROGRESS" })
+    ExamAttemptModel.find({ ...scopedAttempts, status: "IN_PROGRESS" })
       .sort({ startedAt: -1 })
       .populate({ path: "subject", select: "title slug durationMin" })
       // Small by construction — one document per question in the attempt.
       .populate({ path: "answers", select: "answeredAt" })
       .lean(),
-    countAvailableSubjects(),
+    countAvailableSubjects(departmentId),
   ]);
 
   const submitted = (normalizeIds(submittedRaw) as unknown as SubmittedRow[]).filter(

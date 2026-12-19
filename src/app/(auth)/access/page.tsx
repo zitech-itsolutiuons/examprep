@@ -23,7 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 /** Why the visitor was sent here, when they didn't arrive under their own steam. */
 const NOTICES: Record<string, string> = {
   "1": "Your guest session has ended. Enter a current code to carry on.",
-  account: "That page needs a registered account. Guest sessions can browse subjects and sit exams.",
+  account: "That page needs a registered account. Department access sessions can browse subjects and sit exams.",
 };
 
 function AccessForm() {
@@ -59,7 +59,7 @@ function AccessForm() {
     const res = await signIn("access-code", { code, name, redirect: false });
 
     if (res?.error) {
-      setError("That code was just used up or rotated. Try again with a current one.");
+      setError("That code was just used, revoked, or its department was disabled. Ask for a new code.");
       setLoading(false);
       return;
     }
@@ -71,9 +71,10 @@ function AccessForm() {
   return (
     <Card className="shadow-md">
       <CardHeader>
-        <CardTitle className="text-xl">Practise without an account</CardTitle>
+        <CardTitle className="text-xl">Access department resources</CardTitle>
         <CardDescription>
-          Enter the access code you were given. It works for 12 hours, then a new one is issued.
+          Enter your one-time code to access the subjects and exams for your department. Your
+          session lasts 12 hours.
         </CardDescription>
       </CardHeader>
 
@@ -120,12 +121,12 @@ function AccessForm() {
               onChange={(e) => setName(e.target.value)}
             />
             <p className="text-xs text-muted-foreground">
-              Optional. Shown on your result and to whoever gave you the code.
+              Optional. Shown on your results.
             </p>
           </div>
 
           <Button type="submit" className="w-full" loading={loading}>
-            {loading ? "Checking…" : "Start practising"}
+            {loading ? "Checking…" : "Continue"}
           </Button>
 
           <p className="text-xs text-muted-foreground">

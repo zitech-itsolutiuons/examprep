@@ -18,12 +18,12 @@ export const dynamic = "force-dynamic";
 export default async function ExamPage({ params }: Params) {
   const user = await requireUser();
 
-  const state = await loadExamState(params.attemptId, user.id);
+  const state = await loadExamState(params.attemptId, user.id, user.departmentId);
 
   if (!state) {
     // `loadExamState` only matches IN_PROGRESS attempts owned by this user. Anything
     // else is either already submitted (send them to the result) or not theirs (404).
-    const attempt = await loadOwnedAttempt(params.attemptId, user.id);
+    const attempt = await loadOwnedAttempt(params.attemptId, user.id, user.departmentId);
     if (!attempt) notFound();
     redirect(`/results/${attempt.id}`);
   }

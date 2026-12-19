@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 
 import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds } from "@/lib/serialize";
-import { requireApiAdmin } from "@/lib/rbac";
+import { requireApiContentAdmin, subjectAdminFilter } from "@/lib/rbac";
 import { badRequest, conflict, notFound, readJson, validationError } from "@/lib/api";
-import { ExamAttemptModel, QuestionModel, SubjectModel } from "@/models";
+import { DepartmentModel, ExamAttemptModel, QuestionModel, SubjectModel } from "@/models";
 import { subjectUpdateSchema } from "@/server/validators/subject";
 import { activeQuestionCount } from "@/server/services/subjects";
 import { attachCount, attachCounts, countByParent } from "@/server/services/counts";
@@ -14,12 +14,15 @@ import { writeAudit } from "@/server/services/audit";
 type Params = { params: { id: string } };
 
 export async function GET(_req: Request, { params }: Params) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   await connectToDatabase();
 
-  const raw = await SubjectModel.findOne({ _id: params.id })
+  const raw = await SubjectModel.findOne({
+    _id: params.id,
+    ...subjectAdminFilter(auth.user),
+  })
     .populate({ path: "topics", options: { sort: { name: 1 } } })
     .lean();
 
@@ -50,7 +53,7 @@ export async function GET(_req: Request, { params }: Params) {
 }
 
 export async function PATCH(req: Request, { params }: Params) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   const parsed = subjectUpdateSchema.safeParse(await readJson(req));
@@ -58,11 +61,39 @@ export async function PATCH(req: Request, { params }: Params) {
 
   await connectToDatabase();
 
-  const existing = await SubjectModel.findOne({ _id: params.id }).select("isPublished").lean();
+  const existing = await SubjectModel.findOne({
+    _id: params.id,
+    ...subjectAdminFilter(auth.user),
+  })
+    .select("isPublished departmentId")
+    .lean();
   if (!existing) return notFound("Subject");
 
-  const { title, description, imageUrl, durationMin, passMark, isPublished, isActive } =
-    parsed.data;
+  const {
+    title,
+    departmentId,
+    description,
+    imageUrl,
+    durationMin,
+    passMark,
+    isPublished,
+    isActive,
+  } = parsed.data;
+
+  if (
+    auth.user.role === "DEPARTMENT_ADMIN" &&
+    departmentId !== undefined &&
+    departmentId !== auth.user.departmentId
+  ) {
+    return badRequest("You can only assign subjects to your department.");
+  }
+
+  if (
+    departmentId &&
+    !(await DepartmentModel.exists({ _id: departmentId }))
+  ) {
+    return badRequest("Choose an existing department.");
+  }
 
   // Publishing an empty subject would show students an exam they cannot take.
   if (isPublished === true && !existing.isPublished) {
@@ -78,6 +109,7 @@ export async function PATCH(req: Request, { params }: Params) {
       $set: {
         // The slug stays fixed after creation so existing student links keep resolving.
         ...(title !== undefined ? { title } : {}),
+        ...(departmentId !== undefined ? { departmentId } : {}),
         ...(description !== undefined ? { description: description || null } : {}),
         ...(imageUrl !== undefined ? { imageUrl: imageUrl || null } : {}),
         ...(durationMin !== undefined ? { durationMin } : {}),
@@ -105,12 +137,17 @@ export async function PATCH(req: Request, { params }: Params) {
 }
 
 export async function DELETE(_req: Request, { params }: Params) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   await connectToDatabase();
 
-  const subject = await SubjectModel.findOne({ _id: params.id }).select("title").lean();
+  const subject = await SubjectModel.findOne({
+    _id: params.id,
+    ...subjectAdminFilter(auth.user),
+  })
+    .select("title")
+    .lean();
   if (!subject) return notFound("Subject");
 
   const attemptCount = await ExamAttemptModel.countDocuments({ subjectId: params.id });

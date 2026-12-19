@@ -3,15 +3,17 @@ import type { Session } from "next-auth";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { authOptions } from "@/lib/auth";
-import { isGuestSessionValid } from "@/server/services/guest-access";
+import { isDepartmentGuestSessionValid } from "@/server/services/department-access";
+import { connectToDatabase } from "@/lib/mongoose";
+import { DepartmentModel, SubjectModel, UserModel } from "@/models";
 
 type SessionUser = Session["user"];
 
 /**
  * The session as the app should see it, plus why a guest was rejected.
  *
- * `guestRevoked` lets the guards send a lapsed or revoked guest back to the code screen
- * instead of the login form — /login is a door they never used and have no credentials for.
+ * `guestRevoked` lets the guards send an expired, revoked, or department-disabled guest back
+ * to the code screen instead of the login form.
  */
 async function readSession(): Promise<{ user: SessionUser | null; guestRevoked: boolean }> {
   const session = await getServerSession(authOptions);
@@ -19,11 +21,34 @@ async function readSession(): Promise<{ user: SessionUser | null; guestRevoked: 
   if (!user) return { user: null, guestRevoked: false };
 
   if (user.role === "GUEST") {
-    const valid = await isGuestSessionValid({
+    const valid = await isDepartmentGuestSessionValid({
+      id: user.id,
+      departmentId: user.departmentId,
+      guestAccessCodeId: user.guestAccessCodeId,
       guestExpiresAt: user.guestExpiresAt,
-      guestGeneration: user.guestGeneration,
     });
     if (!valid) return { user: null, guestRevoked: true };
+  } else {
+    await connectToDatabase();
+    const account = await UserModel.findOne({ _id: user.id, isActive: true })
+      .select("name email role departmentId")
+      .lean();
+    if (!account) return { user: null, guestRevoked: false };
+    user.name = account.name;
+    user.email = account.email;
+    user.role = account.role;
+    user.departmentId = account.departmentId ?? undefined;
+  }
+
+  if (user.role !== "GUEST" && user.departmentId) {
+    await connectToDatabase();
+    const activeDepartment = await DepartmentModel.exists({
+      _id: user.departmentId,
+      isActive: true,
+    });
+    if (!activeDepartment) {
+      return { user: { ...user, departmentId: undefined }, guestRevoked: false };
+    }
   }
 
   return { user, guestRevoked: false };
@@ -32,12 +57,8 @@ async function readSession(): Promise<{ user: SessionUser | null; guestRevoked: 
 /**
  * The session user, with lapsed guests treated as signed out.
  *
- * A guest's session ends for one of two reasons — their own 12 hours elapsed, or an admin
- * reset bumped the code generation — and neither can be expressed by NextAuth's own expiry.
- * Checking here means every caller inherits it: every page and API route already funnels
- * through this function, so no path can see a revoked guest as valid.
- *
- * The check costs no database read of the user row; see `isGuestSessionValid`.
+ * A guest's session ends after 12 hours, if their code is revoked, or if their department is
+ * disabled. Checking here means every page and API route inherits the same access boundary.
  */
 export async function getCurrentUser() {
   return (await readSession()).user;
@@ -66,8 +87,44 @@ export async function requireAccount() {
 /** Redirects non-admins to the student dashboard. Use in the admin layout. */
 export async function requireAdmin() {
   const user = await requireUser();
+  if (user.role === "DEPARTMENT_ADMIN") redirect("/admin/subjects");
   if (user.role !== "ADMIN") redirect("/dashboard");
   return user;
+}
+
+/** Admin-area entry point; content pages apply the department boundary themselves. */
+export async function requireAdminArea() {
+  const user = await requireUser();
+  if (user.role === "ADMIN") return user;
+  if (user.role !== "DEPARTMENT_ADMIN" || !user.departmentId) redirect("/dashboard");
+  return user;
+}
+
+/** Allows global admins and active department admins to manage department content. */
+export async function requireContentAdmin(): Promise<SessionUser> {
+  const user = await requireUser();
+  if (user.role === "ADMIN") return user;
+  if (user.role !== "DEPARTMENT_ADMIN" || !user.departmentId) redirect("/dashboard");
+  return user;
+}
+
+/** Department admins can only resolve subjects inside their assigned department. */
+export async function canManageSubject(
+  user: NonNullable<SessionUser>,
+  subjectId: string
+) {
+  if (user.role === "ADMIN") return true;
+  if (user.role !== "DEPARTMENT_ADMIN" || !user.departmentId) return false;
+
+  await connectToDatabase();
+  return !!(await SubjectModel.exists({
+    _id: subjectId,
+    departmentId: user.departmentId,
+  }));
+}
+
+export function subjectAdminFilter(user: NonNullable<SessionUser>) {
+  return user.role === "DEPARTMENT_ADMIN" ? { departmentId: user.departmentId } : {};
 }
 
 // --- For API route handlers (JSON responses, no redirect) ------------------
@@ -106,6 +163,17 @@ export async function requireApiAdmin(): Promise<ApiAuthResult<SessionUser>> {
   const result = await requireApiUser();
   if (result.error) return result;
   if (result.user.role !== "ADMIN") {
+    return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
+  }
+  return result;
+}
+
+export async function requireApiContentAdmin(): Promise<ApiAuthResult<SessionUser>> {
+  const result = await requireApiUser();
+  if (result.error) return result;
+  if (result.user.role === "ADMIN") return result;
+
+  if (result.user.role !== "DEPARTMENT_ADMIN" || !result.user.departmentId) {
     return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   }
   return result;

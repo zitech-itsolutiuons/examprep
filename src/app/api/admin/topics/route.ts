@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds, serialize } from "@/lib/serialize";
-import { requireApiAdmin } from "@/lib/rbac";
+import { requireApiContentAdmin, subjectAdminFilter } from "@/lib/rbac";
 import { conflict, notFound, readJson, validationError } from "@/lib/api";
 import { QuestionModel, SubjectModel, TopicModel } from "@/models";
 import { topicCreateSchema } from "@/server/validators/topic";
@@ -11,14 +11,21 @@ import { isDuplicateKeyError } from "@/lib/mongoose";
 import { writeAudit } from "@/server/services/audit";
 
 export async function GET(req: Request) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   const subjectId = new URL(req.url).searchParams.get("subjectId");
 
   await connectToDatabase();
 
-  const raw = await TopicModel.find(subjectId ? { subjectId } : {})
+  const allowedSubjects = await SubjectModel.find({
+    ...subjectAdminFilter(auth.user),
+    ...(subjectId ? { _id: subjectId } : {}),
+  })
+    .distinct("_id");
+  if (subjectId && allowedSubjects.length === 0) return notFound("Subject");
+
+  const raw = await TopicModel.find({ subjectId: { $in: allowedSubjects } })
     .sort({ name: 1 })
     .populate({ path: "subject", select: "title" })
     .lean();
@@ -44,7 +51,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   const parsed = topicCreateSchema.safeParse(await readJson(req));
@@ -54,7 +61,12 @@ export async function POST(req: Request) {
 
   await connectToDatabase();
 
-  const subject = await SubjectModel.findOne({ _id: subjectId }).select("_id").lean();
+  const subject = await SubjectModel.findOne({
+    _id: subjectId,
+    ...subjectAdminFilter(auth.user),
+  })
+    .select("_id")
+    .lean();
   if (!subject) return notFound("Subject");
 
   try {

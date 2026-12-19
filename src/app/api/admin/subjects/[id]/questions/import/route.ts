@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 
 import { connectToDatabase, mongoose } from "@/lib/mongoose";
-import { requireApiAdmin } from "@/lib/rbac";
+import { canManageSubject, requireApiContentAdmin } from "@/lib/rbac";
 import { badRequest, notFound } from "@/lib/api";
 import { QuestionModel, QuestionOptionModel, SubjectModel, TopicModel } from "@/models";
 import { parseQuestionCsv } from "@/server/services/question-import";
@@ -32,13 +32,15 @@ async function readCsv(req: Request): Promise<{ csv?: string; error?: string }> 
 }
 
 export async function POST(req: Request, { params }: Params) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   await connectToDatabase();
 
-  const subject = await SubjectModel.findOne({ _id: params.id }).select("title").lean();
-  if (!subject) return notFound("Subject");
+  const subject = await SubjectModel.findOne({ _id: params.id })
+    .select("title")
+    .lean();
+  if (!subject || !(await canManageSubject(auth.user, params.id))) return notFound("Subject");
 
   const subjectId = String(subject._id);
 

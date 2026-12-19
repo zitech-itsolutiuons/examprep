@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const subjectCreateSchema = z.object({
   title: z.string().trim().min(3, "Title must be at least 3 characters").max(120),
+  departmentId: z.string().trim().min(1, "Choose a department"),
   description: z.string().trim().max(1000).optional().or(z.literal("")),
   imageUrl: z.string().trim().url("Enter a valid URL").max(500).optional().or(z.literal("")),
   durationMin: z.coerce
@@ -28,6 +29,29 @@ export const subjectStatusSchema = z
   })
   .refine((v) => v.isPublished !== undefined || v.isActive !== undefined, {
     message: "Provide isPublished or isActive",
+  });
+
+export const subjectBulkSchema = z
+  .object({
+    ids: z.array(z.string().trim().min(1).max(64)).min(1).max(100),
+    action: z.enum([
+      "publish",
+      "unpublish",
+      "activate",
+      "deactivate",
+      "delete",
+      "assign_department",
+    ]),
+    departmentId: z.string().trim().min(1).max(64).optional(),
+  })
+  .superRefine((value, context) => {
+    if (value.action === "assign_department" && !value.departmentId) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["departmentId"],
+        message: "Choose a department",
+      });
+    }
   });
 
 export type SubjectCreateInput = z.infer<typeof subjectCreateSchema>;

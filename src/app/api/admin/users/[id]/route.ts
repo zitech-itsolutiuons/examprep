@@ -4,7 +4,7 @@ import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds } from "@/lib/serialize";
 import { requireApiAdmin } from "@/lib/rbac";
 import { badRequest, notFound, readJson, validationError } from "@/lib/api";
-import { UserModel } from "@/models";
+import { DepartmentModel, UserModel } from "@/models";
 import { adminUserUpdateSchema } from "@/server/validators/user";
 import { writeAudit } from "@/server/services/audit";
 
@@ -24,10 +24,26 @@ export async function PATCH(req: Request, { params }: Params) {
 
   await connectToDatabase();
 
-  const user = await UserModel.findOne({ _id: params.id }).select("role isActive").lean();
+  const user = await UserModel.findOne({ _id: params.id })
+    .select("role isActive departmentId")
+    .lean();
   if (!user) return notFound("User");
 
-  const { role, isActive } = parsed.data;
+  const { role, isActive, departmentId, downloadTokenLimit } = parsed.data;
+
+  if (
+    downloadTokenLimit !== undefined &&
+    user.role !== "DEPARTMENT_ADMIN"
+  ) {
+    return badRequest("Download token limits apply only to department admins.");
+  }
+
+  if (
+    departmentId &&
+    !(await DepartmentModel.exists({ _id: departmentId, isActive: true }))
+  ) {
+    return badRequest("Choose an active department.");
+  }
 
   // Never leave the platform without an active admin.
   const losingAdmin =
@@ -51,11 +67,13 @@ export async function PATCH(req: Request, { params }: Params) {
       $set: {
         ...(role !== undefined ? { role } : {}),
         ...(isActive !== undefined ? { isActive } : {}),
+        ...(departmentId !== undefined ? { departmentId } : {}),
+        ...(downloadTokenLimit !== undefined ? { downloadTokenLimit } : {}),
       },
     },
     { new: true }
   )
-    .select("name email role isActive createdAt")
+    .select("name email role departmentId isActive createdAt")
     .lean();
 
   if (!raw) return notFound("User");
@@ -69,7 +87,7 @@ export async function PATCH(req: Request, { params }: Params) {
     action: "user.update",
     entity: "User",
     entityId: updated.id as string,
-    metadata: { role, isActive },
+    metadata: { role, isActive, departmentId, downloadTokenLimit },
   });
 
   return NextResponse.json({ user: updated });

@@ -70,6 +70,7 @@ type ResultRow = {
     title: string;
     passMark: number;
     durationMin: number;
+    departmentId: string | null;
   } | null;
   answers: Array<{
     isCorrect: boolean | null;
@@ -91,7 +92,8 @@ type ResultRow = {
 /** Loads a submitted attempt with full review data, scoped to its owner. */
 export async function loadAttemptResult(
   attemptId: string,
-  userId: string
+  userId: string,
+  departmentId?: string
 ): Promise<AttemptResult | null> {
   await connectToDatabase();
 
@@ -100,7 +102,7 @@ export async function loadAttemptResult(
     userId,
     status: "SUBMITTED",
   })
-    .populate({ path: "subject", select: "slug title passMark durationMin" })
+    .populate({ path: "subject", select: "slug title passMark durationMin departmentId" })
     .populate({
       path: "answers",
       options: { sort: { order: 1 } },
@@ -127,6 +129,7 @@ export async function loadAttemptResult(
 
   const attempt = normalizeIds(raw) as unknown as ResultRow;
   if (!attempt.subject) return null;
+  if (!departmentId || attempt.subject.departmentId !== departmentId) return null;
 
   const flagged = new Set(attempt.flags.map((flag) => flag.questionId));
 
@@ -177,7 +180,13 @@ export async function loadAttemptResult(
   return {
     attemptId: attempt.id,
     attemptNumber: attempt.attemptNumber,
-    subject: attempt.subject,
+    subject: {
+      id: attempt.subject.id,
+      slug: attempt.subject.slug,
+      title: attempt.subject.title,
+      passMark: attempt.subject.passMark,
+      durationMin: attempt.subject.durationMin,
+    },
     score: attempt.score ?? 0,
     totalPoints: attempt.totalPoints ?? 0,
     percentage,

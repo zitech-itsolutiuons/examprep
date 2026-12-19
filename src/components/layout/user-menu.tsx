@@ -18,9 +18,9 @@ import {
 type UserMenuProps = {
   name: string;
   email: string;
-  role: "STUDENT" | "ADMIN" | "GUEST";
+  role: "STUDENT" | "ADMIN" | "DEPARTMENT_ADMIN" | "GUEST";
   /** Which shell the menu is rendered in — drives the cross-link target. */
-  context: "student" | "admin" | "guest";
+  context: "student" | "admin" | "department-admin" | "guest";
 };
 
 export function UserMenu({ name, email, role, context }: UserMenuProps) {
@@ -31,10 +31,10 @@ export function UserMenu({ name, email, role, context }: UserMenuProps) {
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          className="h-9 gap-2 pl-1 pr-2"
+          className="h-10 gap-2 pl-1 pr-2"
           aria-label="Open account menu"
         >
-          <Avatar className="h-7 w-7">
+          <Avatar className="h-8 w-8">
             <AvatarFallback>{initialsOf(name)}</AvatarFallback>
           </Avatar>
           <span className="hidden max-w-[10rem] truncate text-sm font-medium sm:inline">
@@ -70,15 +70,15 @@ export function UserMenu({ name, email, role, context }: UserMenuProps) {
           </DropdownMenuItem>
         )}
 
-        {role === "ADMIN" && (
+        {(role === "ADMIN" || role === "DEPARTMENT_ADMIN") && (
           <DropdownMenuItem asChild>
-            {context === "admin" ? (
+            {context === "admin" || context === "department-admin" ? (
               <Link href="/dashboard">
                 <Settings2 />
                 Student view
               </Link>
             ) : (
-              <Link href="/admin/dashboard">
+              <Link href={role === "ADMIN" ? "/admin/dashboard" : "/admin/subjects"}>
                 <ShieldCheck />
                 Admin panel
               </Link>

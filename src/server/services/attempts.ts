@@ -24,6 +24,13 @@ import type { AttemptStatus, QuestionType } from "@/types/models";
 /** The only subjects a student may see or sit. */
 export const STUDENT_SUBJECT_FILTER = { isPublished: true, isActive: true } as const;
 
+export function studentSubjectFilter(departmentId?: string) {
+  return {
+    ...STUDENT_SUBJECT_FILTER,
+    departmentId: departmentId ?? { $in: [] },
+  };
+}
+
 /**
  * Slack allowed on top of the time limit when accepting a save, so the answer a student
  * picks as the clock hits zero isn't lost to network latency or a slightly fast client.
@@ -57,7 +64,14 @@ export type OwnedAttempt = {
   startedAt: Date;
   submittedAt: Date | null;
   attemptNumber: number;
-  subject: { id: string; slug: string; title: string; durationMin: number; passMark: number };
+  subject: {
+    id: string;
+    slug: string;
+    title: string;
+    durationMin: number;
+    passMark: number;
+    departmentId: string | null;
+  };
 };
 
 /**
@@ -66,17 +80,20 @@ export type OwnedAttempt = {
  */
 export async function loadOwnedAttempt(
   attemptId: string,
-  userId: string
+  userId: string,
+  departmentId?: string
 ): Promise<OwnedAttempt | null> {
   await connectToDatabase();
 
   const attempt = await ExamAttemptModel.findOne({ _id: attemptId, userId })
-    .populate({ path: "subject", select: "slug title durationMin passMark" })
+    .populate({ path: "subject", select: "slug title durationMin passMark departmentId" })
     .lean();
 
   if (!attempt || !(attempt as { subject?: unknown }).subject) return null;
 
-  return normalizeIds(attempt) as unknown as OwnedAttempt;
+  const owned = normalizeIds(attempt) as unknown as OwnedAttempt;
+  if (!departmentId || owned.subject.departmentId !== departmentId) return null;
+  return owned;
 }
 
 export type StartAttemptResult =
@@ -93,11 +110,15 @@ export type StartAttemptResult =
  */
 export async function startOrResumeAttempt(
   userId: string,
-  subjectId: string
+  subjectId: string,
+  departmentId?: string
 ): Promise<StartAttemptResult> {
   await connectToDatabase();
 
-  const subject = await SubjectModel.findOne({ _id: subjectId, ...STUDENT_SUBJECT_FILTER })
+  const subject = await SubjectModel.findOne({
+    _id: subjectId,
+    ...studentSubjectFilter(departmentId),
+  })
     .select("durationMin")
     .lean();
   if (!subject) return { ok: false, reason: "SUBJECT_UNAVAILABLE" };
@@ -207,7 +228,13 @@ type ExamStateRow = {
   _id: string;
   attemptNumber: number;
   startedAt: Date;
-  subject: { slug: string; title: string; durationMin: number; passMark: number };
+  subject: {
+    slug: string;
+    title: string;
+    durationMin: number;
+    passMark: number;
+    departmentId: string | null;
+  };
   answers: Array<{
     order: number;
     selectedOptionId: string | null;
@@ -234,7 +261,11 @@ type ExamStateRow = {
  * database at submit time instead. Widening either `select` here would leak the answer key
  * into a payload the student can read.
  */
-export async function loadExamState(attemptId: string, userId: string): Promise<ExamState | null> {
+export async function loadExamState(
+  attemptId: string,
+  userId: string,
+  departmentId?: string
+): Promise<ExamState | null> {
   await connectToDatabase();
 
   const raw = await ExamAttemptModel.findOne({
@@ -242,7 +273,7 @@ export async function loadExamState(attemptId: string, userId: string): Promise<
     userId,
     status: "IN_PROGRESS",
   })
-    .populate({ path: "subject", select: "slug title durationMin passMark" })
+    .populate({ path: "subject", select: "slug title durationMin passMark departmentId" })
     .populate({
       path: "answers",
       options: { sort: { order: 1 } },
@@ -263,6 +294,7 @@ export async function loadExamState(attemptId: string, userId: string): Promise<
 
   const attempt = normalizeIds(raw) as unknown as ExamStateRow;
   if (!attempt.subject) return null;
+  if (!departmentId || attempt.subject.departmentId !== departmentId) return null;
 
   const flagged = new Set(attempt.flags.map((flag) => flag.questionId));
 
@@ -297,7 +329,12 @@ export async function loadExamState(attemptId: string, userId: string): Promise<
   return {
     attemptId: String(attempt._id),
     attemptNumber: attempt.attemptNumber,
-    subject: attempt.subject,
+    subject: {
+      slug: attempt.subject.slug,
+      title: attempt.subject.title,
+      durationMin: attempt.subject.durationMin,
+      passMark: attempt.subject.passMark,
+    },
     startedAt: attempt.startedAt.toISOString(),
     secondsRemaining: secondsRemaining(attempt.startedAt, attempt.subject.durationMin),
     totalPoints: questions.reduce((sum, question) => sum + question.points, 0),
@@ -317,9 +354,10 @@ export async function loadExamState(attemptId: string, userId: string): Promise<
 export async function saveAnswer(
   attemptId: string,
   userId: string,
+  departmentId: string | undefined,
   input: { questionId: string; selectedOptionIds: string[]; isSkipped: boolean }
 ): Promise<SaveOutcome> {
-  const attempt = await loadOwnedAttempt(attemptId, userId);
+  const attempt = await loadOwnedAttempt(attemptId, userId, departmentId);
   if (!attempt) return { ok: false, reason: "NOT_FOUND" };
   if (attempt.status !== "IN_PROGRESS") return { ok: false, reason: "SUBMITTED" };
   if (isPastDeadline(attempt.startedAt, attempt.subject.durationMin, SAVE_GRACE_SEC)) {
@@ -378,9 +416,10 @@ export async function saveAnswer(
 export async function setFlag(
   attemptId: string,
   userId: string,
+  departmentId: string | undefined,
   input: { questionId: string; flagged: boolean }
 ): Promise<SaveOutcome> {
-  const attempt = await loadOwnedAttempt(attemptId, userId);
+  const attempt = await loadOwnedAttempt(attemptId, userId, departmentId);
   if (!attempt) return { ok: false, reason: "NOT_FOUND" };
   if (attempt.status !== "IN_PROGRESS") return { ok: false, reason: "SUBMITTED" };
 

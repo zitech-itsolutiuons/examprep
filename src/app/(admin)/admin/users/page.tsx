@@ -1,6 +1,6 @@
 import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds } from "@/lib/serialize";
-import { ExamAttemptModel, UserModel } from "@/models";
+import { DepartmentModel, ExamAttemptModel, UserModel } from "@/models";
 import { requireAdmin } from "@/lib/rbac";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatCard } from "@/components/ui/stat-card";
@@ -26,7 +26,12 @@ export default async function AdminUsersPage({ searchParams }: SearchParams) {
   const admin = await requireAdmin();
 
   const search = searchParams.q?.trim() ?? "";
-  const role = searchParams.role === "ADMIN" || searchParams.role === "STUDENT" ? searchParams.role : "";
+  const role =
+    searchParams.role === "ADMIN" ||
+    searchParams.role === "DEPARTMENT_ADMIN" ||
+    searchParams.role === "STUDENT"
+      ? searchParams.role
+      : "";
   const status =
     searchParams.status === "active" || searchParams.status === "inactive" ? searchParams.status : "";
   const page = Math.max(1, Number(searchParams.page ?? 1) || 1);
@@ -52,17 +57,21 @@ export default async function AdminUsersPage({ searchParams }: SearchParams) {
 
   await connectToDatabase();
 
-  const [raw, total, totalUsers, adminCount, activeCount] = await Promise.all([
+  const [raw, total, totalUsers, studentCount, adminCount, departmentAdminCount, activeCount, departmentsRaw] =
+    await Promise.all([
     UserModel.find(filter)
       .sort({ createdAt: -1 })
       .skip((page - 1) * PAGE_SIZE)
       .limit(PAGE_SIZE)
-      .select("name email role isActive createdAt")
+      .select("name email role departmentId isActive createdAt")
       .lean(),
     UserModel.countDocuments(filter),
     UserModel.countDocuments({ role: { $ne: "GUEST" } }),
+    UserModel.countDocuments({ role: "STUDENT" }),
     UserModel.countDocuments({ role: "ADMIN" }),
+    UserModel.countDocuments({ role: "DEPARTMENT_ADMIN" }),
     UserModel.countDocuments({ isActive: true, role: { $ne: "GUEST" } }),
+    DepartmentModel.find().select("name isActive").lean(),
   ]);
 
   const users = normalizeIds(raw) as unknown as Array<{
@@ -70,10 +79,15 @@ export default async function AdminUsersPage({ searchParams }: SearchParams) {
     name: string;
     email: string;
     role: Role;
+    departmentId: string | null;
     isActive: boolean;
     createdAt: Date;
   }>;
-
+  const departments = normalizeIds(departmentsRaw) as unknown as Array<{
+    id: string;
+    name: string;
+    isActive: boolean;
+  }>;
   const attemptCounts = await countByParent(
     ExamAttemptModel,
     "userId",
@@ -81,7 +95,7 @@ export default async function AdminUsersPage({ searchParams }: SearchParams) {
   );
 
   const rows: UserRow[] = users.flatMap((user) =>
-    // The query already excludes guests; this narrows `Role` to the two the table renders.
+    // Guest sessions are excluded from this table; their attempts remain visible to admins.
     user.role === "GUEST"
       ? []
       : [
@@ -90,6 +104,7 @@ export default async function AdminUsersPage({ searchParams }: SearchParams) {
             name: user.name,
             email: user.email,
             role: user.role,
+            departmentId: user.departmentId ?? null,
             isActive: user.isActive,
             createdAt: user.createdAt.toISOString(),
             attemptCount: attemptCounts.get(user.id) ?? 0,
@@ -101,16 +116,17 @@ export default async function AdminUsersPage({ searchParams }: SearchParams) {
     <div>
       <PageHeader
         title="Users"
-        description="Manage roles and account access. Deactivating an account keeps its past results."
+        description="Assign departments and manage roles and account access. Deactivating an account keeps its past results."
       />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Total users" value={totalUsers} icon={Users} />
+        <StatCard label="Students" value={studentCount} icon={UserRound} />
         <StatCard
-          label="Students"
-          value={totalUsers - adminCount}
-          hint={`${adminCount} admin${adminCount === 1 ? "" : "s"}`}
-          icon={UserRound}
+          label="Admins"
+          value={adminCount + departmentAdminCount}
+          hint={`${adminCount} global · ${departmentAdminCount} department`}
+          icon={ShieldCheck}
         />
         <StatCard
           label="Active accounts"
@@ -122,6 +138,7 @@ export default async function AdminUsersPage({ searchParams }: SearchParams) {
 
       <UsersTable
         users={rows}
+        departments={departments}
         currentUserId={admin.id}
         filters={{ q: search, role, status }}
         page={page}

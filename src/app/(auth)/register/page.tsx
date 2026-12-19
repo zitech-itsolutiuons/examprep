@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -18,24 +18,65 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 export default function RegisterPage() {
   const router = useRouter();
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", departmentId: "" });
+  const [departments, setDepartments] = useState<Array<{ id: string; name: string }>>([]);
+  const [loadingDepartments, setLoadingDepartments] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/departments")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Could not load departments.");
+        return response.json();
+      })
+      .then((data: { departments?: Array<{ id: string; name: string }> }) => {
+        if (!active) return;
+        const available = data.departments ?? [];
+        setDepartments(available);
+        setForm((current) => ({ ...current, departmentId: available[0]?.id ?? "" }));
+      })
+      .catch(() => {
+        if (active) setError("Departments could not be loaded. Please refresh and try again.");
+      })
+      .finally(() => {
+        if (active) setLoadingDepartments(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setLoading(true);
 
-    const res = await fetch("/api/auth/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    });
-    const data = await res.json();
+    let res: Response;
+    try {
+      res = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+    } catch {
+      setError("Connection failed. Your account was not created.");
+      setLoading(false);
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
       setError(data.error ?? "Something went wrong.");
@@ -113,7 +154,39 @@ export default function RegisterPage() {
             <p className="text-xs text-muted-foreground">At least 8 characters.</p>
           </div>
 
-          <Button type="submit" className="w-full" loading={loading}>
+          <div className="space-y-1.5">
+            <Label>Department</Label>
+            <Select
+              value={form.departmentId}
+              onValueChange={(departmentId) => setForm({ ...form, departmentId })}
+              disabled={loadingDepartments || departments.length === 0}
+            >
+              <SelectTrigger aria-label="Department">
+                <SelectValue
+                  placeholder={loadingDepartments ? "Loading departments…" : "Choose a department"}
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {departments.map((department) => (
+                  <SelectItem key={department.id} value={department.id}>
+                    {department.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {departments.length === 0 && !loadingDepartments && (
+              <p className="text-xs text-muted-foreground">
+                No departments are available yet. Contact your administrator.
+              </p>
+            )}
+          </div>
+
+          <Button
+            type="submit"
+            className="w-full"
+            loading={loading}
+            disabled={loadingDepartments || departments.length === 0 || !form.departmentId}
+          >
             {loading ? "Creating account…" : "Create account"}
           </Button>
         </CardContent>

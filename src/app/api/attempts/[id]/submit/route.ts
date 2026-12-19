@@ -19,7 +19,7 @@ export async function POST(req: Request, { params }: Params) {
   const auth = await requireApiUser();
   if (auth.error) return auth.error;
 
-  const attempt = await loadOwnedAttempt(params.id, auth.user.id);
+  const attempt = await loadOwnedAttempt(params.id, auth.user.id, auth.user.departmentId);
   if (!attempt) return notFound("Attempt");
 
   if (attempt.status !== "IN_PROGRESS") {

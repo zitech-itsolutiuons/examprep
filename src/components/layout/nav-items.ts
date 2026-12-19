@@ -62,7 +62,7 @@ export const adminNav: NavGroup[] = [
     label: "People",
     items: [
       { href: "/admin/users", label: "Users", icon: Users },
-      { href: "/admin/access", label: "Guest access", icon: KeyRound },
+      { href: "/admin/access", label: "Departments & codes", icon: KeyRound },
     ],
   },
 ];
@@ -80,7 +80,7 @@ export const guestNav: NavGroup[] = [
   },
 ];
 
-export type NavContext = "student" | "admin" | "guest";
+export type NavContext = "student" | "admin" | "department-admin" | "guest";
 
 /**
  * Resolves the nav for an area.
@@ -92,6 +92,18 @@ export type NavContext = "student" | "admin" | "guest";
  */
 export function navFor(context: NavContext): NavGroup[] {
   if (context === "admin") return adminNav;
+  if (context === "department-admin") {
+    return [
+      {
+        label: "Department",
+        items: [
+          { href: "/admin/subjects", label: "Subjects", icon: BookOpen },
+          { href: "/admin/topics", label: "Topics", icon: Tags },
+          { href: "/admin/access", label: "App download tokens", icon: KeyRound },
+        ],
+      },
+    ];
+  }
   if (context === "guest") return guestNav;
   return studentNav;
 }

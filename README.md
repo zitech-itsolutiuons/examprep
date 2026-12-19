@@ -87,8 +87,9 @@ Change the admin password before deploying anywhere real.
   results, `UserProgress`, and admin analytics are exactly what the app would compute.
 - **The landing page content** — hero, 4 stats, 6 feature cards, 3 steps, 4 FAQ entries, and
   2 footer links — matching the wording the site ships with.
-- **The guest access code**, printed in the seed output (it is otherwise only visible at
-  `/admin/access`). It rotates 12 hours after it is issued.
+- **Three demo departments** — Sciences, Humanities, and Technology — with demo subjects
+  assigned to them. Admins generate individual one-time access codes from `/admin/access`;
+  codes are not printed by the seed command.
 
 The seed is re-runnable: users, subjects, and topics are upserted, questions are matched
 by (subject, text), and a student who already has an attempt for a subject is skipped.
@@ -152,9 +153,11 @@ never duplicates or overwrites copy an admin has edited.
 ## Feature tour
 
 **Student**
-- Register, log in, log out, reset password by email, edit profile and password.
+- Register into a department, log in, log out, reset password by email, edit profile and
+  password. Existing accounts can be assigned a department by an admin.
 - `/subjects` — browse live subjects; `/subjects/[slug]` — pre-exam brief with your own
-  attempt history, best and average score.
+  attempt history, best and average score. Subjects, history, dashboard data, exam access, and
+  results are scoped to the student's department.
 - `/exam/[attemptId]` — the CBT runner: numbered question palette, flag, skip, free
   navigation, arrow-key shortcuts, autosave with a visible save state, and a countdown
   that submits for you at zero.
@@ -166,14 +169,19 @@ never duplicates or overwrites copy an admin has edited.
   breakdown, and any exam still in progress.
 
 **Guest (no account)**
-- `/access` — enter the current code and an optional display name to start a 12-hour session.
-- Browse published subjects, sit any timed exam, and read the full result review — the same
-  engine students use, with the same server-side grading.
+- `/access` — enter a one-time code issued for one department and an optional display name to
+  start a 12-hour session.
+- Browse only that department's published subjects, sit timed exams, and read the full result
+  review. The same code cannot be redeemed again or used to access another department.
 - Dashboard, history, and profile need a registered account; the app offers the upgrade path
   rather than the page.
 
 **Admin**
 - `/admin/subjects` — create, edit, publish, activate/deactivate subjects.
+- `/admin/access` — create and disable departments, generate one-time department codes, and
+  revoke unused codes or end a redeemed code's guest session. Assign each subject to a
+  department from its subject form, and create department admins with access limited to that
+  department's subjects, topics, and questions.
 - `/admin/subjects/[id]/questions` — question and option CRUD with a correct-answer
   picker, explanations, difficulty, and per-question points; **CSV import** with an
   all-or-nothing row check.
@@ -182,11 +190,10 @@ never duplicates or overwrites copy an admin has edited.
   figures can be counted live from the database, feature cards, how-it-works steps, FAQ
   entries, the closing call to action, footer links, and the page's search-engine title and
   description. Every section can be reordered or switched off, and saves go live at once.
-- `/admin/access` — the guest code: view and copy it, see how many guests are online, set a
-  redemption cap, turn account-free access off, and **Reset & revoke** to issue a new code and
-  sign every guest out at once.
-- `/admin/users` — role and activation management (guest sessions are not accounts and are
-  not listed here).
+- `/admin/users` — department assignment, role, and activation management (guest sessions are
+  not accounts and are not listed here).
+- **Department admins** sign in through the regular login and can only manage their assigned
+  department's content; people, access codes, analytics, and global settings remain admin-only.
 - `/admin/attempts` — browse all attempts; `/admin/analytics` — subject performance, pass
   rates, score distribution, and the most-missed questions.
 
@@ -229,8 +236,8 @@ nothing checks that they agree.
 - **HomePage** — the landing page's one-off copy; a single document, always id `"home"`
 - **HomeBlock** — the landing page's repeated items (stats, features, steps, FAQ entries,
   footer links) in one collection, discriminated by `kind`, each with an order and a visibility flag
-- **GuestAccessCode** — the rotating code for account-free practice; a single document holding
-  the current code, its expiry, and the revocation counter
+- **Department / DepartmentAccessCode** — departments organize subjects; access codes are
+  stored as hashes, redeem once, and grant a guest access only to their department
 - **AuditLog** — admin action trail
 
 Three conventions in `src/models/index.ts` carry the whole data layer, and breaking any of them
@@ -270,19 +277,24 @@ guard route handlers. On top of that:
 - **Retakes never overwrite.** Each start inserts a new `ExamAttempt` with the next
   `attemptNumber`, and the question set is snapshotted as `UserAnswer` rows with a frozen
   order — so editing the bank later cannot change a past result.
-- Students only see subjects where `isPublished` **and** `isActive` are true.
+- Students only see published, active subjects in their assigned department. A department
+  guest also has to match the subject's department; the same check protects direct URLs,
+  attempt start/save/submit, history, and result review.
+- **Department admins are department-scoped.** Admin pages and APIs verify the assigned
+  department for subject, topic, question, and import operations; changing an id or payload
+  cannot grant access to another department.
 - Passwords are bcrypt-hashed (cost 12); reset tokens are single-use and time-limited.
-- **A guest session is validated without a database read.** The token carries its own expiry
-  and the code generation it was minted under; the generation is compared against a
-  process-cached row (30s TTL). An admin reset increments that generation, which invalidates
-  every issued guest token at once — measured at 0 queries across 500 validations.
+- **Department codes are stored as hashes and redeemed once.** A transaction atomically
+  claims a code and creates its guest account. The token carries the department and code ids;
+  each request checks that both are still active.
+- **A code cannot be redeemed twice or used across departments.** Revoking a code ends its
+  associated guest session, and disabling a department blocks all sessions for that
+  department.
 - **A guest row can never be signed into with a password.** It stores a synthetic
   `@guest.invalid` address and a literal non-hash, and the password provider refuses
   `role: GUEST` before any comparison happens.
 - **Guest activity is excluded from every reported figure** — admin analytics and the public
-  stats band both filter guests out, so a demo code cannot move real student averages.
-- **A leaked code cannot mint unlimited sessions.** Each code carries a redemption cap
-  (default 500), claimed with a guarded `updateMany` so it holds under concurrency.
+  stats band both filter guests out, so department access cannot move real student averages.
 - **Admin-authored links are validated as links, not just as text.** Every landing-page
   `href` must be a same-site path, or an absolute `http(s):`/`mailto:` URL. `javascript:` and
   protocol-relative `//host` values are rejected on write, so stored copy can't become an

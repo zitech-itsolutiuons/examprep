@@ -33,7 +33,7 @@ export default async function ResultsPage({ params }: Params) {
 
   // Owner-scoped and submitted-only: another student's attempt, or one still running,
   // is a 404 here rather than a partial view.
-  const result = await loadAttemptResult(params.attemptId, user.id);
+  const result = await loadAttemptResult(params.attemptId, user.id, user.departmentId);
   if (!result) notFound();
 
   const { subject, history } = result;

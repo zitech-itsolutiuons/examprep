@@ -21,7 +21,7 @@ export default async function HistoryPage() {
   const user = await requireAccount();
 
   // Scoped to the session user — a student's history query has no other input.
-  const attempts = await getAttemptHistory(user.id);
+  const attempts = await getAttemptHistory(user.id, user.departmentId);
 
   const submitted = attempts.filter((attempt) => attempt.status === "SUBMITTED");
   const passed = submitted.filter((attempt) => attempt.passed).length;

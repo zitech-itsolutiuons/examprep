@@ -15,7 +15,7 @@ import {
 import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds } from "@/lib/serialize";
 import { ExamAttemptModel, QuestionModel, SubjectModel } from "@/models";
-import { requireUser } from "@/lib/rbac";
+import { getCurrentUser, requireUser } from "@/lib/rbac";
 import { PageHeader } from "@/components/layout/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +24,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatCard } from "@/components/ui/stat-card";
 import { StartExamButton } from "@/components/student/start-exam-button";
-import { STUDENT_SUBJECT_FILTER } from "@/server/services/attempts";
+import { studentSubjectFilter } from "@/server/services/attempts";
 import { countByParent } from "@/server/services/counts";
 
 type Params = { params: { slug: string } };
@@ -32,8 +32,14 @@ type Params = { params: { slug: string } };
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: Params) {
+  const user = await getCurrentUser();
+  if (!user) return { title: "Subject" };
+
   await connectToDatabase();
-  const subject = await SubjectModel.findOne({ slug: params.slug, ...STUDENT_SUBJECT_FILTER })
+  const subject = await SubjectModel.findOne({
+    slug: params.slug,
+    ...studentSubjectFilter(user.departmentId),
+  })
     .select("title")
     .lean();
   return { title: subject?.title ?? "Subject" };
@@ -51,7 +57,10 @@ export default async function SubjectDetailPage({ params }: Params) {
 
   await connectToDatabase();
 
-  const raw = await SubjectModel.findOne({ slug: params.slug, ...STUDENT_SUBJECT_FILTER })
+  const raw = await SubjectModel.findOne({
+    slug: params.slug,
+    ...studentSubjectFilter(user.departmentId),
+  })
     .select("slug title description durationMin passMark")
     .populate({ path: "topics", select: "name", options: { sort: { name: 1 } } })
     .lean();

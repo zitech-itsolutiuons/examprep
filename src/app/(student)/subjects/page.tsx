@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { STUDENT_SUBJECT_FILTER } from "@/server/services/attempts";
+import { studentSubjectFilter } from "@/server/services/attempts";
 import { countByParent } from "@/server/services/counts";
 
 export const metadata = { title: "Subjects" };
@@ -23,15 +23,18 @@ export default async function SubjectsPage() {
 
   // Only published + active subjects are ever queried, so an unpublished subject is
   // invisible here rather than merely unclickable.
-  const raw = await SubjectModel.find(STUDENT_SUBJECT_FILTER)
-    .sort({ title: 1 })
-    .select("slug title description durationMin passMark")
+  const raw = await SubjectModel.find(studentSubjectFilter(user.departmentId))
+    .sort({ departmentId: 1, title: 1 })
+    .select("slug title description departmentId durationMin passMark")
+    .populate({ path: "department", select: "name" })
     .lean();
 
   const subjects = normalizeIds(raw) as unknown as Array<{
     id: string;
     slug: string;
     title: string;
+    departmentId: string | null;
+    department: { name: string } | null;
     description: string | null;
     durationMin: number;
     passMark: number;
@@ -62,6 +65,16 @@ export default async function SubjectsPage() {
     const questionCount = questionCounts.get(subject.id) ?? 0;
     return questionCount > 0 ? [{ ...subject, questionCount }] : [];
   });
+  const sections = new Map<string, { name: string; subjects: typeof available }>();
+  for (const subject of available) {
+    const key = subject.departmentId ?? "unassigned";
+    const section = sections.get(key) ?? {
+      name: subject.department?.name ?? "Unassigned",
+      subjects: [],
+    };
+    section.subjects.push(subject);
+    sections.set(key, section);
+  }
 
   return (
     <div>
@@ -74,16 +87,24 @@ export default async function SubjectsPage() {
         <EmptyState
           icon={BookOpen}
           title="No subjects available yet"
-          description="Your administrator hasn't published any subjects with questions. Check back soon."
+          description={
+            user.departmentId
+              ? "Your administrator hasn't published any subjects with questions for your department yet. Check back soon."
+              : "Your account isn't assigned to an active department yet. Contact your administrator."
+          }
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {available.map((subject) => {
-            const stats = progressBySubject.get(subject.id);
-            const resumeId = liveAttempt.get(subject.id);
+        <div className="space-y-8">
+          {[...sections.entries()].map(([departmentId, section]) => (
+            <section key={departmentId} className="space-y-3">
+              <h2 className="text-xl font-semibold tracking-tight">{section.name}</h2>
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {section.subjects.map((subject) => {
+                  const stats = progressBySubject.get(subject.id);
+                  const resumeId = liveAttempt.get(subject.id);
 
-            return (
-              <Card key={subject.id} className="flex flex-col">
+                  return (
+                    <Card key={subject.id} className="flex flex-col">
                 <CardHeader className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <CardTitle className="text-base leading-snug">{subject.title}</CardTitle>
@@ -132,9 +153,12 @@ export default async function SubjectsPage() {
                     </Link>
                   </Button>
                 </CardContent>
-              </Card>
-            );
-          })}
+                    </Card>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </div>
       )}
     </div>

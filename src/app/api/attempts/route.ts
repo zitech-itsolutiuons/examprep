@@ -18,7 +18,11 @@ export async function POST(req: Request) {
   const parsed = startAttemptSchema.safeParse(await readJson(req));
   if (!parsed.success) return validationError(parsed.error);
 
-  const result = await startOrResumeAttempt(auth.user.id, parsed.data.subjectId);
+  const result = await startOrResumeAttempt(
+    auth.user.id,
+    parsed.data.subjectId,
+    auth.user.departmentId
+  );
 
   if (!result.ok) {
     return result.reason === "NO_QUESTIONS"

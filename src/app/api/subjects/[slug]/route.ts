@@ -5,7 +5,7 @@ import { normalizeIds } from "@/lib/serialize";
 import { notFound } from "@/lib/api";
 import { requireApiUser } from "@/lib/rbac";
 import { ExamAttemptModel, QuestionModel, SubjectModel } from "@/models";
-import { STUDENT_SUBJECT_FILTER } from "@/server/services/attempts";
+import { studentSubjectFilter } from "@/server/services/attempts";
 
 type Params = { params: { slug: string } };
 
@@ -16,14 +16,19 @@ export async function GET(_req: Request, { params }: Params) {
 
   await connectToDatabase();
 
-  const raw = await SubjectModel.findOne({ slug: params.slug, ...STUDENT_SUBJECT_FILTER })
-    .select("slug title description imageUrl durationMin passMark")
+  const raw = await SubjectModel.findOne({
+    slug: params.slug,
+    ...studentSubjectFilter(auth.user.departmentId),
+  })
+    .select("slug title description imageUrl departmentId durationMin passMark")
+    .populate({ path: "department", select: "name" })
     .populate({ path: "topics", select: "name", options: { sort: { name: 1 } } })
     .lean();
 
   if (!raw) return notFound("Subject");
 
   const subject = normalizeIds(raw) as unknown as Record<string, unknown> & { id: string };
+  const department = subject.department as { name?: string } | null;
 
   const [questionCount, attemptsRaw] = await Promise.all([
     QuestionModel.countDocuments({ subjectId: subject.id, isActive: true }),
@@ -40,7 +45,11 @@ export async function GET(_req: Request, { params }: Params) {
   const { _id, ...rest } = subject;
 
   return NextResponse.json({
-    subject: { ...rest, questionCount },
+    subject: {
+      ...rest,
+      departmentName: department?.name ?? "Unassigned",
+      questionCount,
+    },
     attempts,
   });
 }

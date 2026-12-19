@@ -15,7 +15,12 @@ export async function PUT(req: Request, { params }: Params) {
   const parsed = flagQuestionSchema.safeParse(await readJson(req));
   if (!parsed.success) return validationError(parsed.error);
 
-  const result = await setFlag(params.id, auth.user.id, parsed.data);
+  const result = await setFlag(
+    params.id,
+    auth.user.id,
+    auth.user.departmentId,
+    parsed.data
+  );
 
   if (!result.ok) {
     return result.reason === "SUBMITTED"

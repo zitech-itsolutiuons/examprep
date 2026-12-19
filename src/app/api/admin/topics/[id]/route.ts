@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { connectToDatabase, isDuplicateKeyError } from "@/lib/mongoose";
 import { normalizeIds } from "@/lib/serialize";
-import { requireApiAdmin } from "@/lib/rbac";
+import { canManageSubject, requireApiContentAdmin } from "@/lib/rbac";
 import { conflict, notFound, readJson, validationError } from "@/lib/api";
 import { TopicModel } from "@/models";
 import { topicUpdateSchema } from "@/server/validators/topic";
@@ -12,7 +12,7 @@ import { writeAudit } from "@/server/services/audit";
 type Params = { params: { id: string } };
 
 export async function PATCH(req: Request, { params }: Params) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   const parsed = topicUpdateSchema.safeParse(await readJson(req));
@@ -20,8 +20,12 @@ export async function PATCH(req: Request, { params }: Params) {
 
   await connectToDatabase();
 
-  const existing = await TopicModel.findOne({ _id: params.id }).select("_id").lean();
-  if (!existing) return notFound("Topic");
+  const existing = await TopicModel.findOne({ _id: params.id })
+    .select("subjectId")
+    .lean();
+  if (!existing || !(await canManageSubject(auth.user, existing.subjectId))) {
+    return notFound("Topic");
+  }
 
   const { name, description } = parsed.data;
 
@@ -59,13 +63,17 @@ export async function PATCH(req: Request, { params }: Params) {
 }
 
 export async function DELETE(_req: Request, { params }: Params) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   await connectToDatabase();
 
-  const topic = await TopicModel.findOne({ _id: params.id }).select("name").lean();
-  if (!topic) return notFound("Topic");
+  const topic = await TopicModel.findOne({ _id: params.id })
+    .select("name subjectId")
+    .lean();
+  if (!topic || !(await canManageSubject(auth.user, topic.subjectId))) {
+    return notFound("Topic");
+  }
 
   // Questions survive: the cascade sets their `topicId` to null, which is what
   // `onDelete: SetNull` did — they become untagged rather than being deleted.

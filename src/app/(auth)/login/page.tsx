@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { signIn } from "next-auth/react";
+import { getSession, signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AlertCircle } from "lucide-react";
@@ -41,7 +41,14 @@ function LoginForm() {
       return;
     }
 
-    router.push(searchParams.get("callbackUrl") ?? "/dashboard");
+    const session = await getSession();
+    const destination =
+      session?.user?.role === "ADMIN"
+        ? "/admin/dashboard"
+        : session?.user?.role === "DEPARTMENT_ADMIN"
+          ? "/admin/subjects"
+          : "/dashboard";
+    router.push(searchParams.get("callbackUrl") ?? destination);
     router.refresh();
   }
 

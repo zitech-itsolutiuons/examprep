@@ -32,7 +32,7 @@ function minutesLabel(seconds: number) {
 
 export default async function DashboardPage() {
   const user = await requireAccount();
-  const overview = await getStudentOverview(user.id);
+  const overview = await getStudentOverview(user.id, user.departmentId);
 
   const firstName = (user.name ?? "there").split(" ")[0];
   const hasResults = overview.submittedCount > 0;

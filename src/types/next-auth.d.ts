@@ -7,17 +7,19 @@ declare module "next-auth" {
     user: {
       id: string;
       role: Role;
+      departmentId?: string;
       /** GUEST sessions only: epoch ms at which this session lapses. */
       guestExpiresAt?: number;
-      /** GUEST sessions only: the code generation this session was minted under. */
-      guestGeneration?: number;
+      /** GUEST sessions only: the one-time department code that created this session. */
+      guestAccessCodeId?: string;
     } & DefaultSession["user"];
   }
 
   interface User extends DefaultUser {
     role: Role;
+    departmentId?: string;
     guestExpiresAt?: number;
-    guestGeneration?: number;
+    guestAccessCodeId?: string;
   }
 }
 
@@ -25,7 +27,8 @@ declare module "next-auth/jwt" {
   interface JWT extends DefaultJWT {
     id: string;
     role: Role;
+    departmentId?: string;
     guestExpiresAt?: number;
-    guestGeneration?: number;
+    guestAccessCodeId?: string;
   }
 }

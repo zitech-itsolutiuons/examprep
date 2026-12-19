@@ -40,7 +40,8 @@ export type UserRow = {
   id: string;
   name: string | null;
   email: string;
-  role: "STUDENT" | "ADMIN";
+  role: "STUDENT" | "ADMIN" | "DEPARTMENT_ADMIN";
+  departmentId: string | null;
   isActive: boolean;
   createdAt: string;
   attemptCount: number;
@@ -53,6 +54,7 @@ const ALL = "__all__";
 export function UsersTable({
   users,
   currentUserId,
+  departments,
   filters,
   page,
   pageCount,
@@ -60,6 +62,7 @@ export function UsersTable({
 }: {
   users: UserRow[];
   currentUserId: string;
+  departments: Array<{ id: string; name: string; isActive: boolean }>;
   filters: Filters;
   page: number;
   pageCount: number;
@@ -89,23 +92,54 @@ export function UsersTable({
 
   async function applyPatch() {
     if (!pending) return;
-    setBusyId(pending.user.id);
-    const res = await fetch(`/api/admin/users/${pending.user.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(pending.patch),
-    });
-    const data = await res.json().catch(() => ({}));
-    setBusyId(null);
+    const current = pending;
+    setBusyId(current.user.id);
+    try {
+      const res = await fetch(`/api/admin/users/${current.user.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(current.patch),
+      });
+      const data = await res.json().catch(() => ({}));
 
-    if (!res.ok) {
-      toast.error(data.error ?? "Could not update the user.");
-      return;
+      if (!res.ok) {
+        toast.error(data.error ?? "Could not update the user.");
+        return;
+      }
+
+      toast.success(current.label);
+      setPending(null);
+      router.refresh();
+    } catch {
+      toast.error("Connection failed. The user was not updated.");
+    } finally {
+      setBusyId(null);
     }
+  }
 
-    toast.success(pending.label);
-    setPending(null);
-    router.refresh();
+  async function updateDepartment(user: UserRow, value: string) {
+    const departmentId = value === "__unassigned__" ? null : value;
+    setBusyId(user.id);
+    try {
+      const res = await fetch(`/api/admin/users/${user.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ departmentId }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        toast.error(data.error ?? "Could not update the department.");
+        return;
+      }
+
+      toast.success("User department updated.");
+      router.refresh();
+    } catch {
+      toast.error("Connection failed. The department was not updated.");
+    } finally {
+      setBusyId(null);
+    }
   }
 
   return (
@@ -138,6 +172,7 @@ export function UsersTable({
             <SelectItem value={ALL}>All roles</SelectItem>
             <SelectItem value="STUDENT">Students</SelectItem>
             <SelectItem value="ADMIN">Admins</SelectItem>
+            <SelectItem value="DEPARTMENT_ADMIN">Department admins</SelectItem>
           </SelectContent>
         </Select>
 
@@ -169,6 +204,7 @@ export function UsersTable({
               <TableRow className="hover:bg-transparent">
                 <TableHead>User</TableHead>
                 <TableHead>Role</TableHead>
+                <TableHead>Department</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Attempts</TableHead>
                 <TableHead>Joined</TableHead>
@@ -202,9 +238,49 @@ export function UsersTable({
                     </TableCell>
 
                     <TableCell>
-                      <Badge variant={user.role === "ADMIN" ? "solid" : "secondary"}>
-                        {user.role === "ADMIN" ? "Admin" : "Student"}
+                      <Badge
+                        variant={
+                          user.role === "ADMIN"
+                            ? "solid"
+                            : user.role === "DEPARTMENT_ADMIN"
+                              ? "warning"
+                              : "secondary"
+                        }
+                      >
+                        {user.role === "ADMIN"
+                          ? "Admin"
+                          : user.role === "DEPARTMENT_ADMIN"
+                            ? "Department admin"
+                            : "Student"}
                       </Badge>
+                    </TableCell>
+
+                    <TableCell>
+                      <Select
+                        value={user.departmentId ?? "__unassigned__"}
+                        onValueChange={(value) => updateDepartment(user, value)}
+                        disabled={isSelf || user.role === "ADMIN" || busyId === user.id}
+                      >
+                        <SelectTrigger
+                          className="h-8 min-w-36"
+                          aria-label={`Department for ${user.name ?? user.email}`}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__unassigned__">Unassigned</SelectItem>
+                          {departments.map((department) => (
+                            <SelectItem
+                              key={department.id}
+                              value={department.id}
+                              disabled={!department.isActive}
+                            >
+                              {department.name}
+                              {!department.isActive ? " (inactive)" : ""}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </TableCell>
 
                     <TableCell>
@@ -251,24 +327,31 @@ export function UsersTable({
                             onSelect={() =>
                               setPending({
                                 user,
-                                patch: { role: user.role === "ADMIN" ? "STUDENT" : "ADMIN" },
+                                patch: {
+                                  role:
+                                    user.role === "ADMIN" || user.role === "DEPARTMENT_ADMIN"
+                                      ? "STUDENT"
+                                      : "ADMIN",
+                                },
                                 title:
-                                  user.role === "ADMIN"
-                                    ? "Remove admin access?"
+                                  user.role !== "STUDENT"
+                                    ? user.role === "DEPARTMENT_ADMIN"
+                                      ? "Remove department admin access?"
+                                      : "Remove admin access?"
                                     : "Grant admin access?",
                                 description:
-                                  user.role === "ADMIN"
-                                    ? `${user.email} will lose access to the admin panel and become a student.`
+                                  user.role !== "STUDENT"
+                                    ? `${user.email} will lose ${user.role === "DEPARTMENT_ADMIN" ? "department admin" : "admin"} access and become a student.`
                                     : `${user.email} will be able to manage subjects, questions, and other users.`,
                                 label:
-                                  user.role === "ADMIN"
+                                  user.role !== "STUDENT"
                                     ? "Role changed to student."
                                     : "Role changed to admin.",
                               })
                             }
                           >
                             <ShieldCheck />
-                            {user.role === "ADMIN" ? "Make student" : "Make admin"}
+                            {user.role === "STUDENT" ? "Make admin" : "Make student"}
                           </DropdownMenuItem>
 
                           <DropdownMenuSeparator />

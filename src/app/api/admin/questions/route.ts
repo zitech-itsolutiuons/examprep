@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { connectToDatabase } from "@/lib/mongoose";
 import { serialize } from "@/lib/serialize";
-import { requireApiAdmin } from "@/lib/rbac";
+import { requireApiContentAdmin, subjectAdminFilter } from "@/lib/rbac";
 import { badRequest, notFound, readJson, validationError } from "@/lib/api";
 import { QuestionModel, QuestionOptionModel, SubjectModel } from "@/models";
 import { questionCreateSchema } from "@/server/validators/question";
@@ -14,7 +14,7 @@ import {
 import { writeAudit } from "@/server/services/audit";
 
 export async function GET(req: Request) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   const params = new URL(req.url).searchParams;
@@ -24,13 +24,20 @@ export async function GET(req: Request) {
 
   if (!subjectId) return badRequest("subjectId is required");
 
+  await connectToDatabase();
+  const subject = await SubjectModel.exists({
+    _id: subjectId,
+    ...subjectAdminFilter(auth.user),
+  });
+  if (!subject) return notFound("Subject");
+
   const questions = await loadAdminQuestions({ subjectId, topicId, search });
 
   return NextResponse.json({ questions });
 }
 
 export async function POST(req: Request) {
-  const auth = await requireApiAdmin();
+  const auth = await requireApiContentAdmin();
   if (auth.error) return auth.error;
 
   const parsed = questionCreateSchema.safeParse(await readJson(req));
@@ -41,7 +48,12 @@ export async function POST(req: Request) {
 
   await connectToDatabase();
 
-  const subject = await SubjectModel.findOne({ _id: subjectId }).select("_id").lean();
+  const subject = await SubjectModel.findOne({
+    _id: subjectId,
+    ...subjectAdminFilter(auth.user),
+  })
+    .select("_id")
+    .lean();
   if (!subject) return notFound("Subject");
 
   if (topicId && !(await topicBelongsToSubject(topicId, subjectId))) {

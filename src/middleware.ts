@@ -14,10 +14,10 @@ const GUEST_ALLOWED = ["/subjects", "/exam", "/results"];
  *
  * This runs on the Edge runtime, so it deliberately does *not* import the guest service —
  * that pulls in Mongoose, which can't run here. It makes only the checks the token can answer
- * on its own: role, and a guest's own expiry. The generation check (an admin reset) needs
- * the code row, so it happens in `getCurrentUser()`, which every page and API route already
- * calls. A revoked guest therefore gets through middleware and is stopped one layer later —
- * still before any content renders.
+ * on its own: role, and a guest's own expiry. Department and code revocation checks need
+ * MongoDB, so they happen in `getCurrentUser()`, which every page and API route already calls.
+ * A revoked guest therefore gets through middleware and is stopped one layer later — before
+ * any protected content renders.
  */
 export default withAuth(
   function middleware(req) {
@@ -42,7 +42,11 @@ export default withAuth(
       return;
     }
 
-    if (pathname.startsWith("/admin") && token?.role !== "ADMIN") {
+    if (
+      pathname.startsWith("/admin") &&
+      token?.role !== "ADMIN" &&
+      token?.role !== "DEPARTMENT_ADMIN"
+    ) {
       return NextResponse.redirect(new URL("/dashboard", req.url));
     }
   },

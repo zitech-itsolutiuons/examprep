@@ -16,6 +16,7 @@ import "./env";
 import { connectToDatabase, mongoose } from "@/lib/mongoose";
 import {
   ExamAttemptModel,
+  DepartmentModel,
   FlaggedQuestionModel,
   HomeBlockModel,
   HomePageModel,
@@ -36,7 +37,6 @@ import {
   HOME_ID,
   HOME_BLOCK_KINDS,
 } from "@/server/services/home";
-import { getActiveCode } from "@/server/services/guest-access";
 
 // ---------------------------------------------------------------------------
 // CONTENT
@@ -55,6 +55,7 @@ type SeedQuestion = {
 type SeedSubject = {
   title: string;
   slug: string;
+  departmentSlug: string;
   description: string;
   durationMin: number;
   passMark: number;
@@ -63,6 +64,12 @@ type SeedSubject = {
   topics: string[];
   questions: SeedQuestion[];
 };
+
+const SEED_DEPARTMENTS = [
+  { name: "Sciences", slug: "science" },
+  { name: "Humanities", slug: "humanities" },
+  { name: "Technology", slug: "technology" },
+] as const;
 
 const TRUE_FALSE = (answer: boolean) => [
   { text: "True", isCorrect: answer },
@@ -73,6 +80,7 @@ const SUBJECTS: SeedSubject[] = [
   {
     title: "General Mathematics",
     slug: "general-mathematics",
+    departmentSlug: "science",
     description:
       "Core secondary-school mathematics: algebra, geometry, and number work, in exam conditions.",
     durationMin: 30,
@@ -221,6 +229,7 @@ const SUBJECTS: SeedSubject[] = [
   {
     title: "English Language",
     slug: "english-language",
+    departmentSlug: "humanities",
     description:
       "Grammar, vocabulary, and comprehension practice in the style of a standard English paper.",
     durationMin: 25,
@@ -371,6 +380,7 @@ const SUBJECTS: SeedSubject[] = [
   {
     title: "Basic Computer Science",
     slug: "basic-computer-science",
+    departmentSlug: "technology",
     description:
       "Computer fundamentals: hardware, software, and staying safe online. Higher pass mark than the other papers.",
     durationMin: 20,
@@ -519,6 +529,7 @@ const SUBJECTS: SeedSubject[] = [
     // Draft: proves students never see unpublished subjects.
     title: "Physics",
     slug: "physics",
+    departmentSlug: "science",
     description: "Mechanics and waves. Still being written — left as a draft on purpose.",
     durationMin: 40,
     passMark: 50,
@@ -555,6 +566,7 @@ const SUBJECTS: SeedSubject[] = [
     // while past results stay reviewable.
     title: "Chemistry",
     slug: "chemistry",
+    departmentSlug: "science",
     description: "Atomic structure and bonding. Published but deactivated for this term.",
     durationMin: 30,
     passMark: 50,
@@ -806,8 +818,29 @@ async function seedUsers() {
 
 async function seedContent(adminId: string) {
   let questionCount = 0;
+  const departmentIds = new Map<string, string>();
+
+  for (const department of SEED_DEPARTMENTS) {
+    const row = await DepartmentModel.findOneAndUpdate(
+      { slug: department.slug },
+      {
+        $setOnInsert: {
+          name: department.name,
+          slug: department.slug,
+          createdById: adminId,
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    )
+      .lean()
+      .orFail();
+    departmentIds.set(department.slug, String(row._id));
+  }
 
   for (const seed of SUBJECTS) {
+    const departmentId = departmentIds.get(seed.departmentSlug);
+    if (!departmentId) throw new Error(`Missing seeded department: ${seed.departmentSlug}`);
+
     const subjectRow = await SubjectModel.findOneAndUpdate(
       { slug: seed.slug },
       {
@@ -820,7 +853,7 @@ async function seedContent(adminId: string) {
           isPublished: seed.isPublished,
           isActive: seed.isActive,
         },
-        $setOnInsert: { slug: seed.slug, createdById: adminId },
+        $setOnInsert: { slug: seed.slug, createdById: adminId, departmentId },
       },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     )
@@ -828,6 +861,12 @@ async function seedContent(adminId: string) {
       .orFail();
 
     const subjectId = String(subjectRow._id);
+    if (!subjectRow.departmentId) {
+      await SubjectModel.updateOne(
+        { _id: subjectId, departmentId: null },
+        { $set: { departmentId } }
+      );
+    }
 
     const topicIds = new Map<string, string>();
     for (const name of seed.topics) {
@@ -1057,22 +1096,6 @@ async function seedHomePage() {
 }
 
 /**
- * Ensures the guest access-code row exists and reports the current code.
- *
- * `getActiveCode` creates the row on first read and rolls it when the 12-hour window has
- * elapsed, so calling it here is all the seeding this needs — and it prints the code, which
- * is otherwise only visible at /admin/access.
- */
-async function seedGuestAccess() {
-  const active = await getActiveCode();
-  const hours = Math.max(0, Math.round((active.expiresAt.getTime() - Date.now()) / 3_600_000));
-
-  console.log(
-    `  guest code: ${active.code} (${active.isEnabled ? "enabled" : "disabled"}, ~${hours}h left)`
-  );
-}
-
-/**
  * Populates an empty (or partly seeded) database. Safe to run repeatedly.
  *
  * Exported so `scripts/reset.ts` can drop and reseed in one command without shelling out to
@@ -1091,8 +1114,8 @@ export async function seed() {
   const { admin, students } = await seedUsers();
   await seedContent(admin.id);
   await seedHomePage();
-  await seedGuestAccess();
   await seedAttempts(new Map(students.map((student) => [student.email, student.id])));
+  console.log("  departments: Sciences, Humanities, Technology (issue access codes in /admin/access)");
 
   console.log("\nSign in with:");
   console.log(`  Admin    ${ADMIN.email} / ${ADMIN.password}`);

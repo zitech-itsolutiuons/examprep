@@ -4,7 +4,7 @@ import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds } from "@/lib/serialize";
 import { requireApiUser } from "@/lib/rbac";
 import { QuestionModel, SubjectModel } from "@/models";
-import { STUDENT_SUBJECT_FILTER } from "@/server/services/attempts";
+import { studentSubjectFilter } from "@/server/services/attempts";
 import { countByParent } from "@/server/services/counts";
 
 /**
@@ -17,9 +17,10 @@ export async function GET() {
 
   await connectToDatabase();
 
-  const raw = await SubjectModel.find(STUDENT_SUBJECT_FILTER)
+  const raw = await SubjectModel.find(studentSubjectFilter(auth.user.departmentId))
     .sort({ title: 1 })
-    .select("slug title description imageUrl durationMin passMark")
+    .select("slug title description imageUrl departmentId durationMin passMark")
+    .populate({ path: "department", select: "name" })
     .lean();
 
   const subjects = normalizeIds(raw) as unknown as Array<
@@ -38,6 +39,8 @@ export async function GET() {
   return NextResponse.json({
     subjects: subjects.map(({ _id, ...subject }) => ({
       ...subject,
+      departmentName:
+        (subject.department as { name?: string } | null)?.name ?? "Unassigned",
       questionCount: questionCounts.get(subject.id as string) ?? 0,
     })),
   });

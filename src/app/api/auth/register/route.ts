@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongoose";
 import { hashPassword } from "@/lib/password";
-import { AuditLogModel, UserModel } from "@/models";
+import { AuditLogModel, DepartmentModel, UserModel } from "@/models";
 import { registerSchema } from "@/server/validators/auth";
 
 export async function POST(req: Request) {
@@ -15,10 +15,15 @@ export async function POST(req: Request) {
     );
   }
 
-  const { name, email, password } = parsed.data;
+  const { name, email, password, departmentId } = parsed.data;
   const normalizedEmail = email.toLowerCase();
 
   await connectToDatabase();
+
+  const department = await DepartmentModel.exists({ _id: departmentId, isActive: true });
+  if (!department) {
+    return NextResponse.json({ error: "Choose an active department." }, { status: 400 });
+  }
 
   const existing = await UserModel.findOne({ email: normalizedEmail }).lean();
   if (existing) {
@@ -36,6 +41,7 @@ export async function POST(req: Request) {
       email: normalizedEmail,
       passwordHash,
       role: "STUDENT",
+      departmentId,
     });
   } catch (error) {
     // The check above is not a lock: two simultaneous signups with the same address both

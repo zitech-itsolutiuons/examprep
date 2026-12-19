@@ -4,56 +4,57 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222 47% 11%;
+    --font-sans: "Segoe UI", "Roboto", "Helvetica Neue", Arial, sans-serif;
+    --background: 250 43% 97%;
+    --foreground: 245 27% 19%;
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card-foreground: 245 27% 19%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
-    --primary: 221 83% 53%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96%;
-    --secondary-foreground: 222 47% 11%;
-    --muted: 210 40% 96%;
-    --muted-foreground: 215 16% 47%;
-    --accent: 210 40% 96%;
-    --accent-foreground: 222 47% 11%;
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 210 40% 98%;
-    --success: 142 71% 45%;
-    --success-foreground: 210 40% 98%;
-    --warning: 38 92% 50%;
-    --warning-foreground: 222 47% 11%;
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 221 83% 53%;
-    --radius: 0.6rem;
+    --popover-foreground: 245 27% 19%;
+    --primary: 251 57% 46%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 252 100% 99%;
+    --secondary-foreground: 245 27% 19%;
+    --muted: 252 100% 99%;
+    --muted-foreground: 249 10% 41%;
+    --accent: 247 100% 96%;
+    --accent-foreground: 251 57% 46%;
+    --destructive: 8 52% 42%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 167 72% 25%;
+    --success-foreground: 0 0% 100%;
+    --warning: 13 100% 96%;
+    --warning-foreground: 8 52% 42%;
+    --border: 256 27% 92%;
+    --input: 256 27% 92%;
+    --ring: 251 57% 46%;
+    --radius: 0.9rem;
   }
 
   .dark {
-    --background: 222 47% 6%;
-    --foreground: 210 40% 98%;
-    --card: 222 47% 8%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222 47% 8%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217 91% 60%;
-    --primary-foreground: 222 47% 11%;
-    --secondary: 217 33% 17%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217 33% 17%;
-    --muted-foreground: 215 20% 65%;
-    --accent: 217 33% 17%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 63% 31%;
-    --destructive-foreground: 210 40% 98%;
-    --success: 142 71% 45%;
-    --success-foreground: 222 47% 11%;
-    --warning: 38 92% 50%;
-    --warning-foreground: 222 47% 11%;
-    --border: 217 33% 17%;
-    --input: 217 33% 17%;
-    --ring: 217 91% 60%;
+    --background: 245 22% 12%;
+    --foreground: 252 56% 96%;
+    --card: 244 20% 16%;
+    --card-foreground: 252 56% 96%;
+    --popover: 244 20% 16%;
+    --popover-foreground: 252 56% 96%;
+    --primary: 249 100% 87%;
+    --primary-foreground: 250 40% 18%;
+    --secondary: 246 20% 19%;
+    --secondary-foreground: 252 56% 96%;
+    --muted: 246 20% 19%;
+    --muted-foreground: 251 17% 75%;
+    --accent: 248 26% 24%;
+    --accent-foreground: 249 100% 87%;
+    --destructive: 10 100% 83%;
+    --destructive-foreground: 250 40% 18%;
+    --success: 161 52% 71%;
+    --success-foreground: 250 40% 18%;
+    --warning: 248 26% 24%;
+    --warning-foreground: 10 100% 83%;
+    --border: 248 17% 26%;
+    --input: 248 17% 26%;
+    --ring: 249 100% 87%;
   }
 }
 
@@ -63,6 +64,7 @@
   }
   body {
     @apply bg-background text-foreground;
+    font-family: var(--font-sans);
     font-feature-settings: "cv11", "ss01";
   }
   /* Keep numeric columns (scores, counters, timers) from shifting width. */
@@ -74,6 +76,9 @@
   }
   html {
     scrollbar-gutter: stable;
+  }
+  main > section:first-of-type > div.pointer-events-none {
+    display: none;
   }
 }
 

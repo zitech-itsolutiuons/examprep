@@ -12,8 +12,8 @@ import {
 
 import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds } from "@/lib/serialize";
-import { ExamAttemptModel, QuestionModel, SubjectModel } from "@/models";
-import { requireAdmin } from "@/lib/rbac";
+import { DepartmentModel, ExamAttemptModel, QuestionModel, SubjectModel } from "@/models";
+import { requireContentAdmin, subjectAdminFilter } from "@/lib/rbac";
 import { PageHeader } from "@/components/layout/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -27,17 +27,26 @@ import { countByParent } from "@/server/services/counts";
 type Params = { params: { id: string } };
 
 export async function generateMetadata({ params }: Params) {
+  const user = await requireContentAdmin();
   await connectToDatabase();
-  const subject = await SubjectModel.findOne({ _id: params.id }).select("title").lean();
+  const subject = await SubjectModel.findOne({
+    _id: params.id,
+    ...subjectAdminFilter(user),
+  })
+    .select("title")
+    .lean();
   return { title: subject?.title ?? "Subject" };
 }
 
 export default async function AdminSubjectDetailPage({ params }: Params) {
-  await requireAdmin();
+  const user = await requireContentAdmin();
 
   await connectToDatabase();
 
-  const raw = await SubjectModel.findOne({ _id: params.id })
+  const raw = await SubjectModel.findOne({
+    _id: params.id,
+    ...subjectAdminFilter(user),
+  })
     .populate({ path: "createdBy", select: "name email" })
     .populate({ path: "topics", options: { sort: { name: 1 } } })
     .lean();
@@ -48,6 +57,7 @@ export default async function AdminSubjectDetailPage({ params }: Params) {
     id: string;
     title: string;
     slug: string;
+    departmentId: string | null;
     description: string | null;
     imageUrl: string | null;
     durationMin: number;
@@ -59,7 +69,8 @@ export default async function AdminSubjectDetailPage({ params }: Params) {
     topics: Array<{ id: string; name: string; description: string | null }>;
   };
 
-  const [questionCount, attemptCount, activeQuestions, topicQuestionCounts] = await Promise.all([
+  const [questionCount, attemptCount, activeQuestions, topicQuestionCounts, departmentsRaw] =
+    await Promise.all([
     QuestionModel.countDocuments({ subjectId: subject.id }),
     ExamAttemptModel.countDocuments({ subjectId: subject.id }),
     QuestionModel.countDocuments({ subjectId: subject.id, isActive: true }),
@@ -68,7 +79,17 @@ export default async function AdminSubjectDetailPage({ params }: Params) {
       "topicId",
       (subject.topics ?? []).map((topic) => topic.id)
     ),
+    DepartmentModel.find(
+      user.role === "DEPARTMENT_ADMIN" ? { _id: user.departmentId } : {}
+    )
+      .select("name isActive")
+      .lean(),
   ]);
+  const departments = normalizeIds(departmentsRaw) as unknown as Array<{
+    id: string;
+    name: string;
+    isActive: boolean;
+  }>;
 
   const topics: TopicRow[] = (subject.topics ?? []).map((topic) => ({
     id: topic.id,
@@ -96,6 +117,7 @@ export default async function AdminSubjectDetailPage({ params }: Params) {
             subject={{
               id: subject.id,
               title: subject.title,
+              departmentId: subject.departmentId ?? "",
               description: subject.description ?? "",
               imageUrl: subject.imageUrl ?? "",
               durationMin: subject.durationMin,
@@ -103,6 +125,7 @@ export default async function AdminSubjectDetailPage({ params }: Params) {
               isActive: subject.isActive,
             }}
             isPublished={subject.isPublished}
+            departments={departments}
           />
         }
       />

@@ -1,34 +1,62 @@
-import { requireAdmin } from "@/lib/rbac";
-import { loadGuestAccessSummary } from "@/server/services/guest-access";
+import { requireAdminArea } from "@/lib/rbac";
+import { listDepartmentAccess } from "@/server/services/department-access";
 import { PageHeader } from "@/components/layout/page-header";
 import {
-  GuestAccessManager,
-  type GuestAccessRow,
-} from "@/components/admin/guest-access-manager";
+  DepartmentAccessManager,
+  type DepartmentAccessRow,
+} from "@/components/admin/department-access-manager";
 
-export const metadata = { title: "Guest access" };
+export const metadata = { title: "Departments & access" };
 
-export default async function AdminGuestAccessPage() {
-  await requireAdmin();
+export default async function AdminDepartmentAccessPage() {
+  const user = await requireAdminArea();
+  const isGlobalAdmin = user.role === "ADMIN";
 
-  const summary = await loadGuestAccessSummary();
-
-  // Dates are serialised for the client component, which formats them against the viewer's
-  // locale and clock rather than the server's.
-  const row: GuestAccessRow = {
-    ...summary,
-    issuedAt: summary.issuedAt.toISOString(),
-    expiresAt: summary.expiresAt.toISOString(),
-    lastPurgeAt: summary.lastPurgeAt?.toISOString() ?? null,
-  };
+  const rows = await listDepartmentAccess(isGlobalAdmin ? undefined : user.departmentId);
+  const departments: DepartmentAccessRow[] = rows.map((department) => ({
+    id: department.id,
+    name: department.name,
+    slug: department.slug,
+    description: department.description,
+    isActive: department.isActive,
+    subjectCount: department.subjectCount,
+    admins: department.admins,
+    codes: department.codes.map((code) => ({
+      id: code.id,
+      codeSuffix: code.codeSuffix,
+      redeemedAt: code.redeemedAt?.toISOString() ?? null,
+      revokedAt: code.revokedAt?.toISOString() ?? null,
+    })),
+    downloadTokens: department.downloadTokens.map((token) => ({
+      id: token.id,
+      tokenSuffix: token.tokenSuffix,
+      expiresAt: token.expiresAt.toISOString(),
+      lastUsedAt: token.lastUsedAt?.toISOString() ?? null,
+      revokedAt: token.revokedAt?.toISOString() ?? null,
+    })),
+  }));
+  const ownAdmin = !isGlobalAdmin
+    ? departments[0]?.admins.find((admin) => admin.id === user.id)
+    : undefined;
 
   return (
     <div>
       <PageHeader
-        title="Guest access"
-        description="Let people practise without an account using a code that rotates every 12 hours."
+        title={isGlobalAdmin ? "Departments & access" : "App download tokens"}
+        description={
+          isGlobalAdmin
+            ? "Organize subjects, issue student codes and offline-download tokens, and assign department admins."
+            : "Create reusable tokens for this department's published question packs."
+        }
       />
-      <GuestAccessManager summary={row} />
+      <DepartmentAccessManager
+        departments={departments}
+        canManageDepartments={isGlobalAdmin}
+        downloadTokenLimit={
+          isGlobalAdmin ? null : ownAdmin?.downloadTokenLimit ?? 0
+        }
+        downloadTokenCount={ownAdmin?.activeDownloadTokenCount ?? 0}
+      />
     </div>
   );
 }

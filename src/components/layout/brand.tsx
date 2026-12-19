@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { GraduationCap } from "lucide-react";
+import { BookOpen } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -23,8 +23,8 @@ export function Brand({
         className
       )}
     >
-      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-        <GraduationCap className="h-4 w-4" />
+      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+        <BookOpen className="h-5 w-5" />
       </span>
       <span className="flex items-baseline gap-1.5">
         {label}

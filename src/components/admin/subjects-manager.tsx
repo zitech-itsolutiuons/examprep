@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   BookOpen,
+  Building2,
   Eye,
   EyeOff,
+  ChevronDown,
   ListChecks,
   MoreHorizontal,
   Pencil,
@@ -20,11 +22,15 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -44,6 +50,8 @@ export type SubjectRow = {
   id: string;
   title: string;
   slug: string;
+  departmentId: string | null;
+  departmentName: string | null;
   description: string | null;
   imageUrl: string | null;
   durationMin: number;
@@ -55,10 +63,17 @@ export type SubjectRow = {
   attemptCount: number;
 };
 
+export type DepartmentOption = {
+  id: string;
+  name: string;
+  isActive: boolean;
+};
+
 function toFormValues(subject: SubjectRow): SubjectFormValues {
   return {
     id: subject.id,
     title: subject.title,
+    departmentId: subject.departmentId ?? "",
     description: subject.description ?? "",
     imageUrl: subject.imageUrl ?? "",
     durationMin: subject.durationMin,
@@ -67,13 +82,22 @@ function toFormValues(subject: SubjectRow): SubjectFormValues {
   };
 }
 
-export function SubjectsManager({ subjects }: { subjects: SubjectRow[] }) {
+export function SubjectsManager({
+  subjects,
+  departments,
+}: {
+  subjects: SubjectRow[];
+  departments: DepartmentOption[];
+}) {
   const router = useRouter();
   const [query, setQuery] = React.useState("");
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<SubjectFormValues | undefined>();
   const [deleting, setDeleting] = React.useState<SubjectRow | null>(null);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = React.useState(false);
+  const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = React.useState(false);
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -82,6 +106,129 @@ export function SubjectsManager({ subjects }: { subjects: SubjectRow[] }) {
       (s) => s.title.toLowerCase().includes(q) || s.slug.toLowerCase().includes(q)
     );
   }, [subjects, query]);
+
+  const selectedSubjects = React.useMemo(
+    () => subjects.filter((subject) => selected.has(subject.id)),
+    [subjects, selected]
+  );
+  const visibleSelectedCount = filtered.filter((subject) => selected.has(subject.id)).length;
+  const allVisibleSelected =
+    filtered.length > 0 && visibleSelectedCount === filtered.length;
+  const someVisibleSelected =
+    visibleSelectedCount > 0 && visibleSelectedCount < filtered.length;
+  const selectedHasAttempts = selectedSubjects.some((subject) => subject.attemptCount > 0);
+
+  function toggleSelected(id: string, checked: boolean) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function toggleVisible(checked: boolean) {
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const subject of filtered) {
+        if (checked) next.add(subject.id);
+        else next.delete(subject.id);
+      }
+      return next;
+    });
+  }
+
+  async function runBulkAction(
+    action: "publish" | "unpublish" | "activate" | "deactivate"
+  ) {
+    if (selectedSubjects.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const res = await fetch("/api/admin/subjects/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ids: selectedSubjects.map((subject) => subject.id),
+          action,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error ?? "Could not update the selected subjects.");
+        return;
+      }
+
+      const labels = {
+        publish: "Selected subjects published.",
+        unpublish: "Selected subjects unpublished.",
+        activate: "Selected subjects activated.",
+        deactivate: "Selected subjects deactivated.",
+      };
+      toast.success(labels[action]);
+      setSelected(new Set());
+      router.refresh();
+    } catch {
+      toast.error("Connection failed. The selected subjects were not updated.");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function assignDepartment(department: DepartmentOption) {
+    if (selectedSubjects.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const res = await fetch("/api/admin/subjects/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ids: selectedSubjects.map((subject) => subject.id),
+          action: "assign_department",
+          departmentId: department.id,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error ?? "Could not assign the selected subjects.");
+        return;
+      }
+      toast.success(`Selected subjects assigned to ${department.name}.`);
+      setSelected(new Set());
+      router.refresh();
+    } catch {
+      toast.error("Connection failed. The selected subjects were not assigned.");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function confirmBulkDelete() {
+    if (selectedSubjects.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const res = await fetch("/api/admin/subjects/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ids: selectedSubjects.map((subject) => subject.id),
+          action: "delete",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error ?? "Could not delete the selected subjects.");
+        return;
+      }
+      toast.success("Selected subjects deleted.");
+      setBulkDeleteOpen(false);
+      setSelected(new Set());
+      router.refresh();
+    } catch {
+      toast.error("Connection failed. The selected subjects were not deleted.");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   async function patchSubject(subject: SubjectRow, patch: Record<string, boolean>, label: string) {
     setBusyId(subject.id);
@@ -131,6 +278,90 @@ export function SubjectsManager({ subjects }: { subjects: SubjectRow[] }) {
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
+
+        {selectedSubjects.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <Checkbox
+                checked={allVisibleSelected ? true : someVisibleSelected ? "indeterminate" : false}
+                onCheckedChange={(checked) => toggleVisible(checked === true)}
+                aria-label="Select all visible subjects"
+              />
+              <span className="text-sm font-medium">
+                {selectedSubjects.length} selected
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={bulkBusy}
+                onClick={() => setSelected(new Set())}
+              >
+                Clear
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" loading={bulkBusy} disabled={bulkBusy}>
+                    Bulk actions
+                    <ChevronDown />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuItem onSelect={() => void runBulkAction("publish")}>
+                    <Eye />
+                    Publish selected
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void runBulkAction("unpublish")}>
+                    <EyeOff />
+                    Unpublish selected
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => void runBulkAction("activate")}>
+                    <Power />
+                    Activate selected
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void runBulkAction("deactivate")}>
+                    <Power />
+                    Deactivate selected
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <Building2 />
+                      Assign department
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent className="w-56">
+                      {departments.map((department) => (
+                        <DropdownMenuItem
+                          key={department.id}
+                          onSelect={() => void assignDepartment(department)}
+                        >
+                          {department.name}
+                          {!department.isActive ? " (inactive)" : ""}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    destructive
+                    disabled={selectedHasAttempts}
+                    onSelect={() => setBulkDeleteOpen(true)}
+                  >
+                    <Trash2 />
+                    Delete selected
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            {selectedHasAttempts && (
+              <p className="w-full text-xs text-muted-foreground sm:text-right">
+                Subjects with recorded attempts cannot be deleted. Deactivate them instead.
+              </p>
+            )}
+          </div>
+        )}
         <Button
           onClick={() => {
             setEditing(undefined);
@@ -166,7 +397,17 @@ export function SubjectsManager({ subjects }: { subjects: SubjectRow[] }) {
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
+                <TableHead className="w-10">
+                  <Checkbox
+                    checked={
+                      allVisibleSelected ? true : someVisibleSelected ? "indeterminate" : false
+                    }
+                    onCheckedChange={(checked) => toggleVisible(checked === true)}
+                    aria-label="Select all visible subjects"
+                  />
+                </TableHead>
                 <TableHead>Subject</TableHead>
+                <TableHead>Department</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Questions</TableHead>
                 <TableHead className="text-right">Topics</TableHead>
@@ -178,6 +419,15 @@ export function SubjectsManager({ subjects }: { subjects: SubjectRow[] }) {
             <TableBody>
               {filtered.map((subject) => (
                 <TableRow key={subject.id} data-busy={busyId === subject.id || undefined}>
+                  <TableCell>
+                    <Checkbox
+                      checked={selected.has(subject.id)}
+                      onCheckedChange={(checked) =>
+                        toggleSelected(subject.id, checked === true)
+                      }
+                      aria-label={`Select ${subject.title}`}
+                    />
+                  </TableCell>
                   <TableCell className="max-w-xs">
                     <Link
                       href={`/admin/subjects/${subject.id}`}
@@ -187,6 +437,8 @@ export function SubjectsManager({ subjects }: { subjects: SubjectRow[] }) {
                     </Link>
                     <p className="truncate text-xs text-muted-foreground">/{subject.slug}</p>
                   </TableCell>
+
+                  <TableCell>{subject.departmentName ?? "Unassigned"}</TableCell>
 
                   <TableCell>
                     <div className="flex flex-wrap gap-1.5">
@@ -277,7 +529,12 @@ export function SubjectsManager({ subjects }: { subjects: SubjectRow[] }) {
         </Card>
       )}
 
-      <SubjectFormDialog open={formOpen} onOpenChange={setFormOpen} subject={editing} />
+      <SubjectFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        subject={editing}
+        departments={departments}
+      />
 
       <ConfirmDialog
         open={!!deleting}
@@ -291,6 +548,16 @@ export function SubjectsManager({ subjects }: { subjects: SubjectRow[] }) {
         confirmLabel="Delete subject"
         loading={busyId === deleting?.id}
         onConfirm={confirmDelete}
+      />
+
+      <ConfirmDialog
+        open={bulkDeleteOpen}
+        onOpenChange={setBulkDeleteOpen}
+        title={`Delete ${selectedSubjects.length} selected subject${selectedSubjects.length === 1 ? "" : "s"}?`}
+        description="This permanently removes the selected subjects along with their topics and questions. This cannot be undone."
+        confirmLabel="Delete selected"
+        loading={bulkBusy}
+        onConfirm={confirmBulkDelete}
       />
     </div>
   );
