@@ -9,6 +9,10 @@ import {
 } from "@/models";
 import { gradeAndSubmitAttempt } from "@/server/services/grading";
 import type { AttemptStatus, QuestionType } from "@/types/models";
+import {
+  subjectDepartmentFilter,
+  subjectDepartmentIds,
+} from "@/lib/subject-departments";
 
 /**
  * Attempt lifecycle: starting, resuming, autosaving, flagging, and expiry.
@@ -27,7 +31,7 @@ export const STUDENT_SUBJECT_FILTER = { isPublished: true, isActive: true } as c
 export function studentSubjectFilter(departmentId?: string) {
   return {
     ...STUDENT_SUBJECT_FILTER,
-    departmentId: departmentId ?? { $in: [] },
+    ...subjectDepartmentFilter(departmentId),
   };
 }
 
@@ -70,6 +74,7 @@ export type OwnedAttempt = {
     title: string;
     durationMin: number;
     passMark: number;
+    departmentIds: string[];
     departmentId: string | null;
   };
 };
@@ -86,13 +91,16 @@ export async function loadOwnedAttempt(
   await connectToDatabase();
 
   const attempt = await ExamAttemptModel.findOne({ _id: attemptId, userId })
-    .populate({ path: "subject", select: "slug title durationMin passMark departmentId" })
+    .populate({
+      path: "subject",
+      select: "slug title durationMin passMark departmentIds departmentId",
+    })
     .lean();
 
   if (!attempt || !(attempt as { subject?: unknown }).subject) return null;
 
   const owned = normalizeIds(attempt) as unknown as OwnedAttempt;
-  if (!departmentId || owned.subject.departmentId !== departmentId) return null;
+  if (!departmentId || !subjectDepartmentIds(owned.subject).includes(departmentId)) return null;
   return owned;
 }
 
@@ -233,6 +241,7 @@ type ExamStateRow = {
     title: string;
     durationMin: number;
     passMark: number;
+    departmentIds: string[];
     departmentId: string | null;
   };
   answers: Array<{
@@ -273,7 +282,10 @@ export async function loadExamState(
     userId,
     status: "IN_PROGRESS",
   })
-    .populate({ path: "subject", select: "slug title durationMin passMark departmentId" })
+    .populate({
+      path: "subject",
+      select: "slug title durationMin passMark departmentIds departmentId",
+    })
     .populate({
       path: "answers",
       options: { sort: { order: 1 } },
@@ -294,7 +306,9 @@ export async function loadExamState(
 
   const attempt = normalizeIds(raw) as unknown as ExamStateRow;
   if (!attempt.subject) return null;
-  if (!departmentId || attempt.subject.departmentId !== departmentId) return null;
+  if (!departmentId || !subjectDepartmentIds(attempt.subject).includes(departmentId)) {
+    return null;
+  }
 
   const flagged = new Set(attempt.flags.map((flag) => flag.questionId));
 

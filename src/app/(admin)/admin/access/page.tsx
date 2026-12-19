@@ -29,6 +29,7 @@ export default async function AdminDepartmentAccessPage() {
     })),
     downloadTokens: department.downloadTokens.map((token) => ({
       id: token.id,
+      token: token.token,
       tokenSuffix: token.tokenSuffix,
       expiresAt: token.expiresAt.toISOString(),
       lastUsedAt: token.lastUsedAt?.toISOString() ?? null,

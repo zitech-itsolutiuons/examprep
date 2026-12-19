@@ -6,6 +6,7 @@ import { authOptions } from "@/lib/auth";
 import { isDepartmentGuestSessionValid } from "@/server/services/department-access";
 import { connectToDatabase } from "@/lib/mongoose";
 import { DepartmentModel, SubjectModel, UserModel } from "@/models";
+import { subjectDepartmentFilter } from "@/lib/subject-departments";
 
 type SessionUser = Session["user"];
 
@@ -119,12 +120,14 @@ export async function canManageSubject(
   await connectToDatabase();
   return !!(await SubjectModel.exists({
     _id: subjectId,
-    departmentId: user.departmentId,
+    ...subjectDepartmentFilter(user.departmentId),
   }));
 }
 
 export function subjectAdminFilter(user: NonNullable<SessionUser>) {
-  return user.role === "DEPARTMENT_ADMIN" ? { departmentId: user.departmentId } : {};
+  return user.role === "DEPARTMENT_ADMIN"
+    ? subjectDepartmentFilter(user.departmentId)
+    : {};
 }
 
 // --- For API route handlers (JSON responses, no redirect) ------------------

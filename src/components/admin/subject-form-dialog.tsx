@@ -19,18 +19,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 
 export type SubjectFormValues = {
   id?: string;
   title: string;
-  departmentId: string;
+  departmentIds: string[];
   description: string;
   imageUrl: string;
   durationMin: number;
@@ -40,7 +34,7 @@ export type SubjectFormValues = {
 
 const BLANK: SubjectFormValues = {
   title: "",
-  departmentId: "",
+  departmentIds: [],
   description: "",
   imageUrl: "",
   durationMin: 30,
@@ -54,17 +48,28 @@ type Props = {
   /** Omit to create; pass a subject to edit it. */
   subject?: SubjectFormValues;
   departments: Array<{ id: string; name: string; isActive: boolean }>;
+  departmentAssignmentLocked?: boolean;
 };
 
-export function SubjectFormDialog({ open, onOpenChange, subject, departments }: Props) {
+export function SubjectFormDialog({
+  open,
+  onOpenChange,
+  subject,
+  departments,
+  departmentAssignmentLocked = false,
+}: Props) {
   const router = useRouter();
   const editing = !!subject?.id;
   const blankValues = React.useMemo(
     () => ({
       ...BLANK,
-      departmentId: departments.find((department) => department.isActive)?.id ?? "",
+      departmentIds: departmentAssignmentLocked
+        ? departments.map((department) => department.id)
+        : departments.find((department) => department.isActive)
+          ? [departments.find((department) => department.isActive)!.id]
+          : [],
     }),
-    [departments]
+    [departments, departmentAssignmentLocked]
   );
 
   const [values, setValues] = React.useState<SubjectFormValues>(subject ?? blankValues);
@@ -86,8 +91,8 @@ export function SubjectFormDialog({ open, onOpenChange, subject, departments }: 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!values.departmentId) {
-      setError("Create a department before creating a subject.");
+    if (values.departmentIds.length === 0) {
+      setError("Choose at least one department for this subject.");
       return;
     }
     setSaving(true);
@@ -99,7 +104,9 @@ export function SubjectFormDialog({ open, onOpenChange, subject, departments }: 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: values.title,
-          departmentId: values.departmentId,
+          ...(!departmentAssignmentLocked || !editing
+            ? { departmentIds: values.departmentIds }
+            : {}),
           description: values.description,
           imageUrl: values.imageUrl,
           durationMin: values.durationMin,
@@ -165,30 +172,48 @@ export function SubjectFormDialog({ open, onOpenChange, subject, departments }: 
             />
           </div>
 
-          <div className="space-y-1.5">
-            <Label>Department</Label>
-            <Select
-              value={values.departmentId}
-              onValueChange={(value) => set("departmentId", value)}
-            >
-              <SelectTrigger aria-label="Department">
-                <SelectValue placeholder="Choose a department" />
-              </SelectTrigger>
-              <SelectContent>
-                {departments.map((department) => (
-                  <SelectItem key={department.id} value={department.id}>
-                    {department.name}
-                    {!department.isActive ? " (inactive)" : ""}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">Departments</legend>
+            <p className="text-xs text-muted-foreground">
+              A shared subject appears in every selected department.
+            </p>
+            <div className="max-h-48 space-y-2 overflow-y-auto rounded-lg border border-border p-3">
+              {departments.map((department) => {
+                const checked = values.departmentIds.includes(department.id);
+                return (
+                  <label
+                    key={department.id}
+                    className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 hover:bg-accent"
+                  >
+                    <Checkbox
+                      checked={checked}
+                      disabled={
+                        departmentAssignmentLocked ||
+                        (!department.isActive && !checked)
+                      }
+                      onCheckedChange={(isChecked) =>
+                        set(
+                          "departmentIds",
+                          isChecked
+                            ? [...values.departmentIds, department.id]
+                            : values.departmentIds.filter((id) => id !== department.id)
+                        )
+                      }
+                    />
+                    <span className="text-sm">
+                      {department.name}
+                      {!department.isActive ? " (inactive)" : ""}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
             {departments.length === 0 && (
               <p className="text-xs text-destructive">
                 Create a department in Admin → Departments &amp; codes before adding subjects.
               </p>
             )}
-          </div>
+          </fieldset>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">

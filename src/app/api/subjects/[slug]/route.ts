@@ -4,7 +4,7 @@ import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds } from "@/lib/serialize";
 import { notFound } from "@/lib/api";
 import { requireApiUser } from "@/lib/rbac";
-import { ExamAttemptModel, QuestionModel, SubjectModel } from "@/models";
+import { DepartmentModel, ExamAttemptModel, QuestionModel, SubjectModel } from "@/models";
 import { studentSubjectFilter } from "@/server/services/attempts";
 
 type Params = { params: { slug: string } };
@@ -20,15 +20,18 @@ export async function GET(_req: Request, { params }: Params) {
     slug: params.slug,
     ...studentSubjectFilter(auth.user.departmentId),
   })
-    .select("slug title description imageUrl departmentId durationMin passMark")
-    .populate({ path: "department", select: "name" })
+    .select("slug title description imageUrl departmentIds departmentId durationMin passMark")
     .populate({ path: "topics", select: "name", options: { sort: { name: 1 } } })
     .lean();
 
   if (!raw) return notFound("Subject");
 
   const subject = normalizeIds(raw) as unknown as Record<string, unknown> & { id: string };
-  const department = subject.department as { name?: string } | null;
+  const department = auth.user.departmentId
+    ? await DepartmentModel.findOne({ _id: auth.user.departmentId, isActive: true })
+        .select("name")
+        .lean()
+    : null;
 
   const [questionCount, attemptsRaw] = await Promise.all([
     QuestionModel.countDocuments({ subjectId: subject.id, isActive: true }),

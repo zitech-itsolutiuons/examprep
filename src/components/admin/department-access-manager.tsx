@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Check, Copy, KeyRound, Plus, Power, ShieldAlert } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, KeyRound, Plus, Power, ShieldAlert } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -35,6 +35,7 @@ export type DepartmentAccessRow = {
   }>;
   downloadTokens: Array<{
     id: string;
+    token: string | null;
     tokenSuffix: string;
     expiresAt: string;
     lastUsedAt: string | null;
@@ -43,6 +44,33 @@ export type DepartmentAccessRow = {
 };
 
 type Props = { departments: DepartmentAccessRow[] };
+
+async function copyText(text: string) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch {
+    // The fallback below also works when Clipboard API access is denied.
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  let copied = false;
+  try {
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+    copied = document.execCommand("copy");
+  } finally {
+    textarea.remove();
+  }
+  if (!copied) throw new Error("Clipboard unavailable");
+}
 
 function DepartmentAdminForm({
   department,
@@ -254,6 +282,7 @@ export function DepartmentAccessManager({
   downloadTokenCount?: number;
 }) {
   const router = useRouter();
+  const downloadTokenInputRef = React.useRef<HTMLInputElement>(null);
   const [name, setName] = React.useState("");
   const [busy, setBusy] = React.useState<string | null>(null);
   const [issued, setIssued] = React.useState<{ department: string; code: string } | null>(null);
@@ -264,6 +293,10 @@ export function DepartmentAccessManager({
     expiresAt: string;
   } | null>(null);
   const [downloadTokenCopied, setDownloadTokenCopied] = React.useState(false);
+  const [revealedDownloadTokenId, setRevealedDownloadTokenId] = React.useState<string | null>(
+    null
+  );
+  const [downloadTokenCopiedId, setDownloadTokenCopiedId] = React.useState<string | null>(null);
   const [revoking, setRevoking] = React.useState<{
     departmentId: string;
     department: string;
@@ -422,8 +455,21 @@ export function DepartmentAccessManager({
   async function copyDownloadToken() {
     if (!issuedDownloadToken) return;
     try {
-      await navigator.clipboard.writeText(issuedDownloadToken.token);
+      await copyText(issuedDownloadToken.token);
       setDownloadTokenCopied(true);
+    } catch {
+      toast.error("Couldn't copy the token — select it and copy it manually.");
+    }
+  }
+
+  async function copyListedDownloadToken(token: {
+    id: string;
+    token: string | null;
+  }) {
+    if (!token.token) return;
+    try {
+      await copyText(token.token);
+      setDownloadTokenCopiedId(token.id);
     } catch {
       toast.error("Couldn't copy the token — select it and copy it manually.");
     }
@@ -495,9 +541,15 @@ export function DepartmentAccessManager({
                 <p className="font-medium text-foreground">
                   App download token for {issuedDownloadToken.department}
                 </p>
-                <p className="mt-1 break-all font-mono text-lg font-semibold text-foreground">
-                  {issuedDownloadToken.token}
-                </p>
+                <Input
+                  ref={downloadTokenInputRef}
+                  readOnly
+                  aria-label="Issued app download token"
+                  className="mt-1 font-mono text-lg font-semibold tracking-widest"
+                  value={issuedDownloadToken.token}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onClick={(event) => event.currentTarget.select()}
+                />
                 <p className="mt-1 text-xs">
                   Reusable for downloads in this department until{" "}
                   {new Date(issuedDownloadToken.expiresAt).toLocaleDateString()}. Copy it now; it
@@ -648,8 +700,8 @@ export function DepartmentAccessManager({
                   <div>
                     <h3 className="text-sm font-medium">Offline app download tokens</h3>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Reusable for 30 days. Tokens can download only this department&apos;s
-                      published question packs; they do not create student accounts.
+                      Reusable for 30 days on one app installation. Tokens can download only
+                      this department&apos;s published question packs; they do not create student accounts.
                     </p>
                   </div>
                   {department.downloadTokens.length === 0 ? (
@@ -669,33 +721,86 @@ export function DepartmentAccessManager({
                         return (
                           <li
                             key={token.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
+                            className="space-y-3 rounded-lg border border-border px-3 py-2"
                           >
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-sm">••••••-{token.tokenSuffix}</span>
-                              <Badge variant={status === "Ready" ? "outline" : "secondary"}>
-                                {status}
-                              </Badge>
-                              <span className="text-xs text-muted-foreground">
-                                Expires {new Date(token.expiresAt).toLocaleDateString()}
-                              </span>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-sm">
+                                  ••••••-{token.tokenSuffix}
+                                </span>
+                                <Badge variant={status === "Ready" ? "outline" : "secondary"}>
+                                  {status}
+                                </Badge>
+                                <span className="text-xs text-muted-foreground">
+                                  Expires {new Date(token.expiresAt).toLocaleDateString()}
+                                </span>
+                              </div>
+                              <div className="flex gap-2">
+                                {token.token && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() =>
+                                      setRevealedDownloadTokenId((current) =>
+                                        current === token.id ? null : token.id
+                                      )
+                                    }
+                                  >
+                                    {revealedDownloadTokenId === token.id ? (
+                                      <EyeOff />
+                                    ) : (
+                                      <Eye />
+                                    )}
+                                    {revealedDownloadTokenId === token.id
+                                      ? "Hide token"
+                                      : "View token"}
+                                  </Button>
+                                )}
+                                {!token.revokedAt && !expired && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={busy !== null}
+                                    loading={busy === token.id}
+                                    onClick={() =>
+                                      setRevokingDownloadToken({
+                                        departmentId: department.id,
+                                        department: department.name,
+                                        tokenId: token.id,
+                                      })
+                                    }
+                                  >
+                                    Revoke
+                                  </Button>
+                                )}
+                              </div>
                             </div>
-                            {!token.revokedAt && !expired && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                disabled={busy !== null}
-                                loading={busy === token.id}
-                                onClick={() =>
-                                  setRevokingDownloadToken({
-                                    departmentId: department.id,
-                                    department: department.name,
-                                    tokenId: token.id,
-                                  })
-                                }
-                              >
-                                Revoke
-                              </Button>
+
+                            {!token.token && (
+                              <p className="text-xs text-muted-foreground">
+                                This legacy token cannot be revealed. Issue a new token to view and
+                                copy it again.
+                              </p>
+                            )}
+
+                            {token.token && revealedDownloadTokenId === token.id && (
+                              <div className="flex flex-col gap-2 sm:flex-row">
+                                <Input
+                                  readOnly
+                                  aria-label="App download token"
+                                  className="font-mono font-semibold tracking-widest"
+                                  value={token.token}
+                                  onFocus={(event) => event.currentTarget.select()}
+                                  onClick={(event) => event.currentTarget.select()}
+                                />
+                                <Button
+                                  variant="outline"
+                                  onClick={() => void copyListedDownloadToken(token)}
+                                >
+                                  {downloadTokenCopiedId === token.id ? <Check /> : <Copy />}
+                                  {downloadTokenCopiedId === token.id ? "Copied" : "Copy token"}
+                                </Button>
+                              </div>
                             )}
                           </li>
                         );

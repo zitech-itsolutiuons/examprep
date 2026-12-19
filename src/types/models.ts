@@ -95,6 +95,9 @@ export interface Subject {
   id: string;
   title: string;
   slug: string;
+  /** Departments that may offer this subject. */
+  departmentIds: string[];
+  /** Legacy single-department field, retained for migration compatibility. */
   departmentId?: string | null;
   description: string | null;
   imageUrl: string | null;
@@ -333,9 +336,12 @@ export interface OfflineDownloadToken {
   id: string;
   departmentId: string;
   tokenHash: string;
+  /** Authenticated ciphertext used to reveal the token to authorized admins. */
+  encryptedToken?: string | null;
   tokenSuffix: string;
   expiresAt: Date;
   lastUsedAt: Date | null;
+  boundDeviceId: string | null;
   revokedAt: Date | null;
   issuedById: string;
   createdAt: Date;

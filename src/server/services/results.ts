@@ -2,6 +2,7 @@ import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds } from "@/lib/serialize";
 import { ExamAttemptModel } from "@/models";
 import type { QuestionType } from "@/types/models";
+import { subjectDepartmentIds } from "@/lib/subject-departments";
 
 /**
  * Result + review loading.
@@ -71,6 +72,7 @@ type ResultRow = {
     passMark: number;
     durationMin: number;
     departmentId: string | null;
+    departmentIds: string[];
   } | null;
   answers: Array<{
     isCorrect: boolean | null;
@@ -102,7 +104,10 @@ export async function loadAttemptResult(
     userId,
     status: "SUBMITTED",
   })
-    .populate({ path: "subject", select: "slug title passMark durationMin departmentId" })
+    .populate({
+      path: "subject",
+      select: "slug title passMark durationMin departmentIds departmentId",
+    })
     .populate({
       path: "answers",
       options: { sort: { order: 1 } },
@@ -129,7 +134,9 @@ export async function loadAttemptResult(
 
   const attempt = normalizeIds(raw) as unknown as ResultRow;
   if (!attempt.subject) return null;
-  if (!departmentId || attempt.subject.departmentId !== departmentId) return null;
+  if (!departmentId || !subjectDepartmentIds(attempt.subject).includes(departmentId)) {
+    return null;
+  }
 
   const flagged = new Set(attempt.flags.map((flag) => flag.questionId));
 

@@ -182,6 +182,7 @@ const subjectSchema = makeSchema<Subject>(
   {
     title: { type: String, required: true },
     slug: { type: String, required: true, unique: true },
+    departmentIds: { type: [String], default: [], index: true },
     departmentId: { type: String, default: null, index: true },
     description: { type: String, default: null },
     imageUrl: { type: String, default: null },
@@ -439,9 +440,11 @@ const offlineDownloadTokenSchema = makeSchema<OfflineDownloadToken>(
   {
     departmentId: { type: String, required: true, index: true },
     tokenHash: { type: String, required: true, unique: true },
+    encryptedToken: { type: String, default: null },
     tokenSuffix: { type: String, required: true },
     expiresAt: { type: Date, required: true, index: true },
     lastUsedAt: { type: Date, default: null },
+    boundDeviceId: { type: String, default: null },
     revokedAt: { type: Date, default: null },
     issuedById: { type: String, required: true },
   },

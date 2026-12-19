@@ -20,6 +20,11 @@ import type {
   DepartmentAccessCode,
   OfflineDownloadToken,
 } from "@/types/models";
+import {
+  subjectDepartmentFilter,
+  subjectDepartmentIds,
+} from "@/lib/subject-departments";
+import { decryptOfflineDownloadToken } from "@/lib/offline-download-token-encryption";
 
 const SESSION_MS = CODE_TTL_HOURS * 60 * 60 * 1000;
 
@@ -43,7 +48,9 @@ export async function listDepartmentAccess(departmentId?: string) {
     OfflineDownloadTokenModel.find(departmentId ? { departmentId } : {}).sort({
       createdAt: -1,
     }).lean(),
-    SubjectModel.find(departmentId ? { departmentId } : {}).select("departmentId").lean(),
+    SubjectModel.find(departmentId ? subjectDepartmentFilter(departmentId) : {})
+      .select("departmentIds departmentId")
+      .lean(),
     UserModel.find({
       role: "DEPARTMENT_ADMIN",
       ...(departmentId ? { departmentId } : {}),
@@ -65,11 +72,8 @@ export async function listDepartmentAccess(departmentId?: string) {
   }>;
   const subjectCounts = new Map<string, number>();
   for (const subject of subjectsRaw) {
-    if (subject.departmentId) {
-      subjectCounts.set(
-        subject.departmentId,
-        (subjectCounts.get(subject.departmentId) ?? 0) + 1
-      );
+    for (const id of subjectDepartmentIds(subject)) {
+      subjectCounts.set(id, (subjectCounts.get(id) ?? 0) + 1);
     }
   }
   const now = new Date();
@@ -111,6 +115,9 @@ export async function listDepartmentAccess(departmentId?: string) {
       .filter((token) => token.departmentId === department.id)
       .map((token) => ({
         id: token.id,
+        token: token.encryptedToken
+          ? decryptOfflineDownloadToken(token.encryptedToken)
+          : null,
         tokenSuffix: token.tokenSuffix,
         expiresAt: token.expiresAt,
         lastUsedAt: token.lastUsedAt,

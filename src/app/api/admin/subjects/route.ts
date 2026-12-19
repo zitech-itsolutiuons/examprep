@@ -9,6 +9,7 @@ import { subjectCreateSchema } from "@/server/validators/subject";
 import { uniqueSubjectSlug } from "@/server/services/subjects";
 import { attachCounts, countByParent } from "@/server/services/counts";
 import { writeAudit } from "@/server/services/audit";
+import { normalizeDepartmentIds } from "@/lib/subject-departments";
 
 export async function GET() {
   const auth = await requireApiContentAdmin();
@@ -44,18 +45,29 @@ export async function POST(req: Request) {
   const parsed = subjectCreateSchema.safeParse(await readJson(req));
   if (!parsed.success) return validationError(parsed.error);
 
-  const { title, departmentId, description, imageUrl, durationMin, passMark, isActive } =
-    parsed.data;
+  const {
+    title,
+    departmentIds: requestedDepartmentIds,
+    departmentId,
+    description,
+    imageUrl,
+    durationMin,
+    passMark,
+    isActive,
+  } = parsed.data;
+  const departmentIds = normalizeDepartmentIds(requestedDepartmentIds ?? [departmentId!]);
 
   await connectToDatabase();
 
-  const department = await DepartmentModel.findOne({ _id: departmentId })
-    .select("_id")
-    .lean();
-  if (!department) return badRequest("Choose an existing department.");
+  const departmentCount = await DepartmentModel.countDocuments({
+    _id: { $in: departmentIds },
+  });
+  if (departmentCount !== departmentIds.length) {
+    return badRequest("Choose one or more existing departments.");
+  }
   if (
     auth.user.role === "DEPARTMENT_ADMIN" &&
-    departmentId !== auth.user.departmentId
+    (departmentIds.length !== 1 || departmentIds[0] !== auth.user.departmentId)
   ) {
     return badRequest("You can only create subjects in your assigned department.");
   }
@@ -63,7 +75,8 @@ export async function POST(req: Request) {
   const created = await SubjectModel.create({
     title,
     slug: await uniqueSubjectSlug(title),
-    departmentId,
+    departmentIds,
+    departmentId: departmentIds[0],
     description: description || null,
     imageUrl: imageUrl || null,
     durationMin,
@@ -81,7 +94,7 @@ export async function POST(req: Request) {
     action: "subject.create",
     entity: "Subject",
     entityId: subject.id,
-    metadata: { title: subject.title, slug: subject.slug, departmentId },
+    metadata: { title: subject.title, slug: subject.slug, departmentIds },
   });
 
   return NextResponse.json({ subject }, { status: 201 });

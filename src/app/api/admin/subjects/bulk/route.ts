@@ -75,7 +75,7 @@ export async function POST(req: Request) {
   } else if (action === "assign_department") {
     await SubjectModel.updateMany(
       { _id: { $in: accessibleIds } },
-      { $set: { departmentId } }
+      { $addToSet: { departmentIds: departmentId } }
     );
   } else {
     const patch =

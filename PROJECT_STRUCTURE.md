@@ -27,7 +27,7 @@ src/app/
 │                               #   renders its own focused chrome with no sidebar
 ├─ (admin)/admin/                ADMIN; department admins enter with scoped content access
 │  ├─ dashboard/                 KPIs: users, attempts, subjects
-│  ├─ subjects/  , /[id]/        CRUD, publish/activate toggle
+│  ├─ subjects/  , /[id]/        CRUD, publish/activate toggle, multi-department assignment
 │  ├─ subjects/[id]/questions/   question + option CRUD, CSV import
 │  ├─ topics/                    topic/category CRUD
 │  ├─ home/                      landing-page CMS: copy, sections, ordering, SEO
@@ -237,6 +237,10 @@ department admins are assigned a department by a global admin.
   submitting, or reviewing an attempt also checks it. Admin content pages and APIs independently
   scope subject, topic, and question operations to a department admin's assignment. Changing an
   id or payload is not sufficient to access another department.
+- **Subjects can belong to several departments.** The canonical `departmentIds` array is
+  queried for student visibility, exam access, progress, and offline downloads. The legacy
+  `departmentId` field is a compatibility fallback for records created before the migration;
+  `npm run db:migrate:subject-departments` backfills existing subjects.
 - **Department admins have no global admin permissions.** They can manage subjects, topics, and
   questions only in their assigned department. User management, department setup, guest codes,
   analytics, and landing-page settings remain restricted to global admins.

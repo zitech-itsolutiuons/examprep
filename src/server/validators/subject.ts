@@ -1,8 +1,13 @@
 import { z } from "zod";
 
-export const subjectCreateSchema = z.object({
+const subjectFieldsSchema = z.object({
   title: z.string().trim().min(3, "Title must be at least 3 characters").max(120),
-  departmentId: z.string().trim().min(1, "Choose a department"),
+  departmentIds: z
+    .array(z.string().trim().min(1).max(64))
+    .min(1, "Choose at least one department")
+    .max(100)
+    .optional(),
+  departmentId: z.string().trim().min(1, "Choose a department").optional(),
   description: z.string().trim().max(1000).optional().or(z.literal("")),
   imageUrl: z.string().trim().url("Enter a valid URL").max(500).optional().or(z.literal("")),
   durationMin: z.coerce
@@ -19,7 +24,27 @@ export const subjectCreateSchema = z.object({
   isActive: z.boolean().optional().default(true),
 });
 
-export const subjectUpdateSchema = subjectCreateSchema.partial();
+export const subjectCreateSchema = subjectFieldsSchema.superRefine((value, context) => {
+  if (!value.departmentIds?.length && !value.departmentId) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["departmentIds"],
+      message: "Choose at least one department",
+    });
+  }
+});
+
+export const subjectUpdateSchema = z.object({
+  title: subjectFieldsSchema.shape.title.optional(),
+  departmentIds: subjectFieldsSchema.shape.departmentIds.optional(),
+  departmentId: subjectFieldsSchema.shape.departmentId.optional(),
+  description: subjectFieldsSchema.shape.description.optional(),
+  imageUrl: subjectFieldsSchema.shape.imageUrl.optional(),
+  durationMin: subjectFieldsSchema.shape.durationMin.optional(),
+  passMark: subjectFieldsSchema.shape.passMark.optional(),
+  isPublished: subjectFieldsSchema.shape.isPublished.optional(),
+  isActive: subjectFieldsSchema.shape.isActive.optional(),
+});
 
 /** Publish/activate toggles are their own endpoint-level payload. */
 export const subjectStatusSchema = z

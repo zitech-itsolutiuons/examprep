@@ -50,8 +50,8 @@ export type SubjectRow = {
   id: string;
   title: string;
   slug: string;
-  departmentId: string | null;
-  departmentName: string | null;
+  departmentIds: string[];
+  departmentNames: string[];
   description: string | null;
   imageUrl: string | null;
   durationMin: number;
@@ -73,7 +73,7 @@ function toFormValues(subject: SubjectRow): SubjectFormValues {
   return {
     id: subject.id,
     title: subject.title,
-    departmentId: subject.departmentId ?? "",
+    departmentIds: subject.departmentIds,
     description: subject.description ?? "",
     imageUrl: subject.imageUrl ?? "",
     durationMin: subject.durationMin,
@@ -85,9 +85,11 @@ function toFormValues(subject: SubjectRow): SubjectFormValues {
 export function SubjectsManager({
   subjects,
   departments,
+  departmentAssignmentLocked = false,
 }: {
   subjects: SubjectRow[];
   departments: DepartmentOption[];
+  departmentAssignmentLocked?: boolean;
 }) {
   const router = useRouter();
   const [query, setQuery] = React.useState("");
@@ -329,7 +331,7 @@ export function SubjectsManager({
                   <DropdownMenuSub>
                     <DropdownMenuSubTrigger>
                       <Building2 />
-                      Assign department
+                      Add department
                     </DropdownMenuSubTrigger>
                     <DropdownMenuSubContent className="w-56">
                       {departments.map((department) => (
@@ -438,7 +440,19 @@ export function SubjectsManager({
                     <p className="truncate text-xs text-muted-foreground">/{subject.slug}</p>
                   </TableCell>
 
-                  <TableCell>{subject.departmentName ?? "Unassigned"}</TableCell>
+                  <TableCell>
+                    {subject.departmentNames.length > 0 ? (
+                      <div className="flex flex-wrap gap-1">
+                        {subject.departmentNames.map((name) => (
+                          <Badge key={name} variant="secondary">
+                            {name}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : (
+                      "Unassigned"
+                    )}
+                  </TableCell>
 
                   <TableCell>
                     <div className="flex flex-wrap gap-1.5">
@@ -534,6 +548,7 @@ export function SubjectsManager({
         onOpenChange={setFormOpen}
         subject={editing}
         departments={departments}
+        departmentAssignmentLocked={departmentAssignmentLocked}
       />
 
       <ConfirmDialog

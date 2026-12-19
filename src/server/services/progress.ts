@@ -3,6 +3,7 @@ import { normalizeIds } from "@/lib/serialize";
 import { ExamAttemptModel, QuestionModel, SubjectModel } from "@/models";
 import { secondsRemaining, STUDENT_SUBJECT_FILTER } from "@/server/services/attempts";
 import type { AttemptStatus } from "@/types/models";
+import { subjectDepartmentFilter } from "@/lib/subject-departments";
 
 /**
  * Student-facing progress reads for the dashboard and history pages.
@@ -127,7 +128,7 @@ export async function getAttemptHistory(
   await connectToDatabase();
 
   const departmentSubjects = departmentId
-    ? await SubjectModel.distinct("_id", { departmentId })
+    ? await SubjectModel.distinct("_id", subjectDepartmentFilter(departmentId))
     : [];
   const raw = await ExamAttemptModel.find({
     userId,
@@ -204,7 +205,7 @@ async function countAvailableSubjects(departmentId?: string): Promise<number> {
 
   return SubjectModel.countDocuments({
     ...STUDENT_SUBJECT_FILTER,
-    departmentId,
+    ...subjectDepartmentFilter(departmentId),
     _id: { $in: subjectIdsWithQuestions },
   });
 }
@@ -217,7 +218,7 @@ export async function getStudentOverview(
   await connectToDatabase();
 
   const departmentSubjects = departmentId
-    ? await SubjectModel.distinct("_id", { departmentId })
+    ? await SubjectModel.distinct("_id", subjectDepartmentFilter(departmentId))
     : [];
   const scopedAttempts = { userId, subjectId: { $in: departmentSubjects } };
 

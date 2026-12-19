@@ -13,10 +13,16 @@ type Props = {
   subject: SubjectFormValues & { id: string };
   isPublished: boolean;
   departments: DepartmentOption[];
+  departmentAssignmentLocked?: boolean;
 };
 
 /** Publish / activate toggles and the edit dialog for a single subject. */
-export function SubjectDetailActions({ subject, isPublished, departments }: Props) {
+export function SubjectDetailActions({
+  subject,
+  isPublished,
+  departments,
+  departmentAssignmentLocked = false,
+}: Props) {
   const router = useRouter();
   const [formOpen, setFormOpen] = React.useState(false);
   const [busy, setBusy] = React.useState<"publish" | "active" | null>(null);
@@ -82,6 +88,7 @@ export function SubjectDetailActions({ subject, isPublished, departments }: Prop
         onOpenChange={setFormOpen}
         subject={subject}
         departments={departments}
+        departmentAssignmentLocked={departmentAssignmentLocked}
       />
     </>
   );

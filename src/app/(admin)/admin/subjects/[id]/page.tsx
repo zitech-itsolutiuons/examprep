@@ -23,6 +23,7 @@ import { StatCard } from "@/components/ui/stat-card";
 import { SubjectDetailActions } from "@/components/admin/subject-detail-actions";
 import { TopicManager, type TopicRow } from "@/components/admin/topic-manager";
 import { countByParent } from "@/server/services/counts";
+import { subjectDepartmentIds } from "@/lib/subject-departments";
 
 type Params = { params: { id: string } };
 
@@ -57,6 +58,7 @@ export default async function AdminSubjectDetailPage({ params }: Params) {
     id: string;
     title: string;
     slug: string;
+    departmentIds: string[];
     departmentId: string | null;
     description: string | null;
     imageUrl: string | null;
@@ -117,7 +119,7 @@ export default async function AdminSubjectDetailPage({ params }: Params) {
             subject={{
               id: subject.id,
               title: subject.title,
-              departmentId: subject.departmentId ?? "",
+              departmentIds: subjectDepartmentIds(subject),
               description: subject.description ?? "",
               imageUrl: subject.imageUrl ?? "",
               durationMin: subject.durationMin,
@@ -126,6 +128,7 @@ export default async function AdminSubjectDetailPage({ params }: Params) {
             }}
             isPublished={subject.isPublished}
             departments={departments}
+            departmentAssignmentLocked={user.role === "DEPARTMENT_ADMIN"}
           />
         }
       />

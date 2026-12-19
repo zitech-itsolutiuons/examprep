@@ -178,6 +178,9 @@ never duplicates or overwrites copy an admin has edited.
 
 **Admin**
 - `/admin/subjects` — create, edit, publish, activate/deactivate subjects.
+- Subjects can be assigned to multiple departments. The subject editor uses department
+  checkboxes, and shared subjects appear in every selected department. Department admins
+  can manage shared subjects but cannot change their department assignments.
 - `/admin/access` — create and disable departments, generate one-time department codes, and
   revoke unused codes or end a redeemed code's guest session. Assign each subject to a
   department from its subject form, and create department admins with access limited to that
@@ -280,6 +283,10 @@ guard route handlers. On top of that:
 - Students only see published, active subjects in their assigned department. A department
   guest also has to match the subject's department; the same check protects direct URLs,
   attempt start/save/submit, history, and result review.
+- **Subjects use a department-membership array.** `departmentIds` is the canonical assignment;
+  the legacy `departmentId` field remains as a compatibility fallback. Run
+  `npm run db:migrate:subject-departments` once when upgrading an existing database so every
+  subject receives a backfilled `departmentIds` array.
 - **Department admins are department-scoped.** Admin pages and APIs verify the assigned
   department for subject, topic, question, and import operations; changing an id or payload
   cannot grant access to another department.

@@ -10,6 +10,7 @@ import { activeQuestionCount } from "@/server/services/subjects";
 import { attachCount, attachCounts, countByParent } from "@/server/services/counts";
 import { deleteSubjects } from "@/server/services/cascade";
 import { writeAudit } from "@/server/services/audit";
+import { normalizeDepartmentIds } from "@/lib/subject-departments";
 
 type Params = { params: { id: string } };
 
@@ -65,12 +66,13 @@ export async function PATCH(req: Request, { params }: Params) {
     _id: params.id,
     ...subjectAdminFilter(auth.user),
   })
-    .select("isPublished departmentId")
+    .select("isPublished departmentIds departmentId")
     .lean();
   if (!existing) return notFound("Subject");
 
   const {
     title,
+    departmentIds: requestedDepartmentIds,
     departmentId,
     description,
     imageUrl,
@@ -80,19 +82,22 @@ export async function PATCH(req: Request, { params }: Params) {
     isActive,
   } = parsed.data;
 
-  if (
-    auth.user.role === "DEPARTMENT_ADMIN" &&
-    departmentId !== undefined &&
-    departmentId !== auth.user.departmentId
-  ) {
-    return badRequest("You can only assign subjects to your department.");
+  const departmentIds =
+    requestedDepartmentIds !== undefined || departmentId !== undefined
+      ? normalizeDepartmentIds(requestedDepartmentIds ?? [departmentId!])
+      : undefined;
+
+  if (auth.user.role === "DEPARTMENT_ADMIN" && departmentIds !== undefined) {
+    return badRequest("Department admins cannot change department assignments.");
   }
 
-  if (
-    departmentId &&
-    !(await DepartmentModel.exists({ _id: departmentId }))
-  ) {
-    return badRequest("Choose an existing department.");
+  if (departmentIds) {
+    const departmentCount = await DepartmentModel.countDocuments({
+      _id: { $in: departmentIds },
+    });
+    if (departmentCount !== departmentIds.length) {
+      return badRequest("Choose one or more existing departments.");
+    }
   }
 
   // Publishing an empty subject would show students an exam they cannot take.
@@ -109,7 +114,9 @@ export async function PATCH(req: Request, { params }: Params) {
       $set: {
         // The slug stays fixed after creation so existing student links keep resolving.
         ...(title !== undefined ? { title } : {}),
-        ...(departmentId !== undefined ? { departmentId } : {}),
+        ...(departmentIds !== undefined
+          ? { departmentIds, departmentId: departmentIds[0] }
+          : {}),
         ...(description !== undefined ? { description: description || null } : {}),
         ...(imageUrl !== undefined ? { imageUrl: imageUrl || null } : {}),
         ...(durationMin !== undefined ? { durationMin } : {}),

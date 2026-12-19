@@ -852,6 +852,8 @@ async function seedContent(adminId: string) {
           passMark: seed.passMark,
           isPublished: seed.isPublished,
           isActive: seed.isActive,
+          departmentIds: [departmentId],
+          departmentId,
         },
         $setOnInsert: { slug: seed.slug, createdById: adminId, departmentId },
       },
@@ -861,10 +863,10 @@ async function seedContent(adminId: string) {
       .orFail();
 
     const subjectId = String(subjectRow._id);
-    if (!subjectRow.departmentId) {
+    if (!subjectRow.departmentId || subjectRow.departmentIds?.[0] !== departmentId) {
       await SubjectModel.updateOne(
-        { _id: subjectId, departmentId: null },
-        { $set: { departmentId } }
+        { _id: subjectId },
+        { $set: { departmentId, departmentIds: [departmentId] } }
       );
     }
 

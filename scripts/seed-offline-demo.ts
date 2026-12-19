@@ -160,6 +160,7 @@ async function seedOfflineDemo() {
     {
       $setOnInsert: {
         ...subject,
+        departmentIds: [departmentId],
         departmentId,
         createdById: adminId,
         isPublished: true,
@@ -168,10 +169,15 @@ async function seedOfflineDemo() {
     },
     { upsert: true, new: true, setDefaultsOnInsert: true }
   )
-    .select("_id departmentId isActive isPublished")
+    .select("_id departmentIds departmentId isActive isPublished")
     .lean()
     .orFail();
-  if (String(subjectRow.departmentId) !== departmentId) {
+  const assignedDepartments = subjectRow.departmentIds?.length
+    ? subjectRow.departmentIds
+    : subjectRow.departmentId
+      ? [subjectRow.departmentId]
+      : [];
+  if (!assignedDepartments.includes(departmentId)) {
     throw new Error("The existing offline demo subject belongs to a different department.");
   }
   if (!subjectRow.isActive || !subjectRow.isPublished) {

@@ -3,7 +3,13 @@ import { BookOpen, Clock, FileQuestion, Target } from "lucide-react";
 
 import { connectToDatabase } from "@/lib/mongoose";
 import { normalizeIds } from "@/lib/serialize";
-import { ExamAttemptModel, QuestionModel, SubjectModel, UserProgressModel } from "@/models";
+import {
+  DepartmentModel,
+  ExamAttemptModel,
+  QuestionModel,
+  SubjectModel,
+  UserProgressModel,
+} from "@/models";
 import { requireUser } from "@/lib/rbac";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -24,9 +30,8 @@ export default async function SubjectsPage() {
   // Only published + active subjects are ever queried, so an unpublished subject is
   // invisible here rather than merely unclickable.
   const raw = await SubjectModel.find(studentSubjectFilter(user.departmentId))
-    .sort({ departmentId: 1, title: 1 })
-    .select("slug title description departmentId durationMin passMark")
-    .populate({ path: "department", select: "name" })
+    .sort({ title: 1 })
+    .select("slug title description departmentIds departmentId durationMin passMark")
     .lean();
 
   const subjects = normalizeIds(raw) as unknown as Array<{
@@ -34,7 +39,6 @@ export default async function SubjectsPage() {
     slug: string;
     title: string;
     departmentId: string | null;
-    department: { name: string } | null;
     description: string | null;
     durationMin: number;
     passMark: number;
@@ -60,6 +64,11 @@ export default async function SubjectsPage() {
   const liveAttempt = new Map(
     inProgress.map((attempt) => [attempt.subjectId, String(attempt._id)])
   );
+  const department = user.departmentId
+    ? await DepartmentModel.findOne({ _id: user.departmentId, isActive: true })
+        .select("name")
+        .lean()
+    : null;
 
   const available = subjects.flatMap((subject) => {
     const questionCount = questionCounts.get(subject.id) ?? 0;
@@ -67,9 +76,9 @@ export default async function SubjectsPage() {
   });
   const sections = new Map<string, { name: string; subjects: typeof available }>();
   for (const subject of available) {
-    const key = subject.departmentId ?? "unassigned";
+    const key = user.departmentId ?? "unassigned";
     const section = sections.get(key) ?? {
-      name: subject.department?.name ?? "Unassigned",
+      name: department?.name ?? "Unassigned",
       subjects: [],
     };
     section.subjects.push(subject);

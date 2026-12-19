@@ -11,6 +11,7 @@ import { requireContentAdmin, subjectAdminFilter } from "@/lib/rbac";
 import { PageHeader } from "@/components/layout/page-header";
 import { SubjectsManager, type SubjectRow } from "@/components/admin/subjects-manager";
 import { countByParent } from "@/server/services/counts";
+import { subjectDepartmentIds } from "@/lib/subject-departments";
 
 export const metadata = { title: "Subjects" };
 
@@ -32,6 +33,7 @@ export default async function AdminSubjectsPage() {
     id: string;
     title: string;
     slug: string;
+    departmentIds: string[];
     departmentId: string | null;
     description: string | null;
     imageUrl: string | null;
@@ -61,10 +63,9 @@ export default async function AdminSubjectsPage() {
     id: subject.id,
     title: subject.title,
     slug: subject.slug,
-    departmentId: subject.departmentId,
-    departmentName: subject.departmentId
-      ? departmentNames.get(subject.departmentId) ?? "Unavailable department"
-      : null,
+    departmentIds: subjectDepartmentIds(subject),
+    departmentNames: subjectDepartmentIds(subject)
+      .map((id) => departmentNames.get(id) ?? "Unavailable department"),
     description: subject.description,
     imageUrl: subject.imageUrl,
     durationMin: subject.durationMin,
@@ -82,7 +83,11 @@ export default async function AdminSubjectsPage() {
         title="Subjects"
         description="Create subjects, add questions, then publish them for students."
       />
-      <SubjectsManager subjects={rows} departments={departments} />
+      <SubjectsManager
+        subjects={rows}
+        departments={departments}
+        departmentAssignmentLocked={user.role === "DEPARTMENT_ADMIN"}
+      />
     </div>
   );
 }

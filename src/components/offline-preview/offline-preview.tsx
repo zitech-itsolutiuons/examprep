@@ -778,10 +778,14 @@ function DownloadsScreen({
           <div className={styles.tokenEntryRow}>
             <input
               autoComplete="off"
-              autoCapitalize="off"
+              autoCapitalize="characters"
               id="download-token"
-              onChange={(event) => onCodeChange(event.target.value)}
+              maxLength={12}
+              onChange={(event) =>
+                onCodeChange(event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 12))
+              }
               placeholder="Enter the code issued by your admin"
+              spellCheck={false}
               type="text"
               value={downloadCode}
               aria-describedby={downloadCodeError ? "download-token-error" : "download-token-help"}
